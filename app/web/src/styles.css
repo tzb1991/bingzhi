@@ -252,6 +252,63 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--ink); color: #fff; font-size: 11px; display: grid; place-items: center; cursor: pointer;
 }
 
+/* ---------- 就地编辑：卡片原地变成输入框 ---------- */
+.note-edit { padding-bottom: 14px; z-index: 20; }
+.note-edit .note-meta { margin-bottom: 10px; }
+.note-edit-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.note-edit-tools button {
+  border: 0; background: transparent; color: var(--ink-3);
+  font-size: 12px; padding: 2px 7px; border-radius: 6px; line-height: 1.6;
+}
+.note-edit-tools button:hover { background: #eef3f7; color: var(--ink); }
+.note-edit-tools button.danger:hover { background: #fdf3f1; color: var(--danger); }
+
+/* 编辑态复用输入框内核，但去掉自己那层边框与投影（外层卡片已经有了） */
+.composer.composer-inline {
+  border: 0; box-shadow: none; background: transparent; padding: 0; z-index: 30;
+}
+.composer-inline .composer-inner { padding: 0; }
+.composer-inline .composer-ghost { top: 0; left: 0; right: 0; max-height: 62vh; }
+.composer-inline textarea { min-height: 72px; max-height: 62vh; }
+.composer-inline .composer-bar { margin-top: 10px; padding: 8px 0 0; }
+.composer-inline .composer-links { padding: 8px 0 0; }
+.composer-inline .composer-thumbs { padding: 8px 0 0; }
+/* 没改动时的「已保存」只是个状态，别做成实心按钮 */
+.composer-inline .composer-bar .btn-primary:disabled {
+  background: transparent; border-color: transparent; color: var(--ink-3); opacity: 1;
+}
+
+.tool-at { font-size: 15px; font-weight: 650; }
+.tool-txt {
+  border: 0; background: transparent; color: var(--ink-3);
+  font-size: 12px; height: 28px; padding: 0 8px; border-radius: 7px; white-space: nowrap;
+}
+.tool-txt:hover { background: #eef3f7; color: var(--ink); }
+
+/* 关联选择器：从编辑器下沿往下浮出，盖住后面的笔记，不把列表顶下去 */
+.link-pop {
+  position: absolute; left: 6px; right: 6px; top: calc(100% - 2px); z-index: 60;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 20px 46px -22px rgba(14, 36, 56, 0.55);
+  padding: 10px;
+  /* 只用位移做入场：不做透明度渐变，避免半透明帧里透出下面的笔记 */
+  animation: popInDown 0.12s ease;
+}
+@keyframes popInDown { from { transform: translateY(-5px) } to { transform: none } }
+@keyframes popInUp { from { transform: translateY(5px) } to { transform: none } }
+.link-pop-input { font-size: 13.5px; padding: 7px 10px; }
+.link-pop-list {
+  margin-top: 8px; max-height: 282px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.link-pop-list::-webkit-scrollbar { width: 7px; }
+.link-pop-list::-webkit-scrollbar-thumb { background: #dbe5ec; border-radius: 4px; }
+.link-pop-hint { margin-top: 7px; font-size: 11px; color: var(--ink-3); padding-left: 3px; }
+/* 编辑器贴着屏幕底部时翻到上面展开 */
+.link-pop.up { top: auto; bottom: calc(100% - 2px); animation-name: popInUp; }
+.link-item.on { background: var(--accent-soft); color: var(--accent-2); }
+.link-item.on .link-item-text { color: var(--accent-2); }
+
 .tag-pop {
   position: absolute; z-index: 40; background: var(--panel);
   border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
@@ -340,11 +397,20 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .note:hover .note-copy, .note:focus-within .note-copy, .note-copy.copied { opacity: 1; }
 .note-copy:hover { background: #eef3f7; color: var(--accent-2); }
+/* 编辑：和复制并列，一步可达，不必先进三点菜单 */
+.note-pencil {
+  position: absolute; right: 38px; bottom: 6px;
+  border: 0; background: transparent; color: var(--ink-3);
+  width: 28px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+  opacity: 0; transition: opacity 0.16s, background 0.16s, color 0.16s;
+}
+.note:hover .note-pencil, .note:focus-within .note-pencil { opacity: 1; }
+.note-pencil:hover { background: #eef3f7; color: var(--accent-2); }
 .note-copy.copied { color: var(--accent); }
 .note-copy-ok { font-size: 14px; font-weight: 700; line-height: 1; }
 
 @media (hover: none) {
-  .note-menu-btn, .note-copy { opacity: 1; transform: none; }
+  .note-menu-btn, .note-copy, .note-pencil { opacity: 1; transform: none; }
 }
 
 .note-imgs { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 10px; }

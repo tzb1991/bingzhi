@@ -214,6 +214,19 @@ function updateNote(id, payload) {
   if (payload.fontSize !== undefined) {
     db.prepare('UPDATE notes SET font_size=?, updated_at=? WHERE id=?').run(fontOf(payload.fontSize), now(), id);
   }
+  // 关联整体替换：编辑器里加/删的关联跟着「保存」一起落盘，取消则一起回滚
+  if (Array.isArray(payload.links)) {
+    const want = [...new Set(payload.links.map((s) => String(s)))].filter((t) => t && t !== id);
+    const cur = db.prepare('SELECT to_id FROM note_links WHERE from_id=?').all(id).map((r) => r.to_id);
+    for (const t of cur) {
+      if (!want.includes(t)) db.prepare('DELETE FROM note_links WHERE from_id=? AND to_id=?').run(id, t);
+    }
+    for (const t of want) {
+      if (cur.includes(t)) continue;
+      const dst = db.prepare('SELECT id FROM notes WHERE id=? AND deleted_at IS NULL').get(t);
+      if (dst) db.prepare('INSERT OR IGNORE INTO note_links(from_id,to_id,created_at) VALUES(?,?,?)').run(id, t, now());
+    }
+  }
   return noteOut(db.prepare('SELECT * FROM notes WHERE id=?').get(id));
 }
 

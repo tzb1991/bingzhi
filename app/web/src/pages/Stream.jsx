@@ -69,17 +69,23 @@ const IconLink = () => (
   </svg>
 );
 
-/** 选一篇已有笔记来关联：留空看最近的，打字就是全文搜索 */
+/** 选一篇已有笔记来关联：留空看最近的，打字就是全文搜索。
+ *  以浮层挂在编辑器下方（absolute），盖住后面的笔记而不是把它们顶下去。 */
 function LinkPicker({ open, exclude = [], onPick, onClose }) {
   const [q, setQ] = useState('');
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [idx, setIdx] = useState(0);
+  const [dir, setDir] = useState('down');   // 下方空间不够就往上开
+  const [listMax, setListMax] = useState(282);
   const inputRef = useRef(null);
+  const boxRef = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
     setQ('');
-    const t = setTimeout(() => inputRef.current?.focus(), 80);
+    setIdx(0);
+    const t = setTimeout(() => inputRef.current?.focus(), 60);
     return () => clearTimeout(t);
   }, [open]);
 
@@ -90,7 +96,7 @@ function LinkPicker({ open, exclude = [], onPick, onClose }) {
     const t = setTimeout(async () => {
       try {
         const r = await api.notes({ q, limit: 20 });
-        if (alive) setItems(r.items.filter((n) => !exclude.includes(n.id)));
+        if (alive) { setItems(r.items.filter((n) => !exclude.includes(n.id))); setIdx(0); }
       } catch { if (alive) setItems([]); } finally { if (alive) setBusy(false); }
     }, q ? 200 : 0);
     return () => { alive = false; clearTimeout(t); };
@@ -98,30 +104,54 @@ function LinkPicker({ open, exclude = [], onPick, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, open]);
 
+  // 浮层开着时点外面就收起
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!boxRef.current?.contains(e.target)) onClose(); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open, onClose]);
+
+  // 编辑器贴着屏幕底部时往下开就看不见了：算一下剩余空间，不够就翻到上面
+  useEffect(() => {
+    if (!open) return undefined;
+    const box = boxRef.current;
+    const host = box?.parentElement;
+    if (!host) return undefined;
+    const r = host.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom;
+    const above = r.top;
+    setDir(below < 300 && above > below ? 'up' : 'down');
+    setListMax(Math.max(120, Math.min(282, Math.max(below, above) - 96)));
+    return undefined;
+  }, [open]);
+
   const onKeyDown = (e) => {
-    if (e.key === 'Enter' && items.length) { e.preventDefault(); onPick(items[0]); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(i + 1, items.length - 1)); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(i - 1, 0)); return; }
+    if (e.key === 'Enter') { e.preventDefault(); if (items[idx]) onPick(items[idx]); else if (items[0]) onPick(items[0]); return; }
     if (e.key === 'Escape') { e.preventDefault(); onClose(); }
   };
 
+  if (!open) return null;
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      size="sm"
-      layerClass="link-picker"
-      head={<h3 className="confirm-title">关联一篇笔记</h3>}
-    >
+    <div className={`link-pop ${dir === 'up' ? 'up' : ''}`} ref={boxRef} onMouseDown={(e) => e.stopPropagation()}>
       <input
         ref={inputRef}
-        className="input"
+        className="input link-pop-input"
         placeholder="打几个字搜正文，留空看最近写的"
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      <div className="link-list">
-        {items.map((n) => (
-          <button key={n.id} className="link-item" onClick={() => onPick(n)}>
+      <div className="link-pop-list" style={{ maxHeight: listMax }}>
+        {items.map((n, i) => (
+          <button
+            key={n.id}
+            className={`link-item ${i === idx ? 'on' : ''}`}
+            onMouseEnter={() => setIdx(i)}
+            onMouseDown={(e) => { e.preventDefault(); onPick(n); }}
+          >
             <span className="link-item-time">{shortTime(n.createdAt)}</span>
             <span className="link-item-text">{excerptOf(n, 60)}</span>
           </button>
@@ -132,38 +162,70 @@ function LinkPicker({ open, exclude = [], onPick, onClose }) {
           </div>
         )}
       </div>
-    </Modal>
+      <div className="link-pop-hint">↑↓ 选择 · Enter 关联 · Esc 收起</div>
+    </div>
   );
 }
 
-function Composer({ onCreated, tagsFlat }) {
-  const [text, setText] = useState('');
-  const [images, setImages] = useState([]);
-  const [fontSize, setFontSize] = useState('md');
+/* ---------------- 编辑器：新建与就地编辑共用同一套内核 ---------------- */
+
+function NoteEditor({
+  tagsFlat,
+  note = null,
+  onSubmit,
+  onCancel,
+  onOpenChain,
+  onRequestDelete,
+}) {
+  const editing = !!note;
+  const [text, setText] = useState(note?.bodyText || '');
+  const [images, setImages] = useState([]);       // 新建时才收集新图；编辑不改图片
+  const [fontSize, setFontSize] = useState(note?.fontSize || 'md');
   const [aaOpen, setAaOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pop, setPop] = useState(null); // {query, index}
-  // 组字期间也照常分色；只有输入法把预编辑字留在 DOM、没进 state 时才退成普通显示（否则会看着像丢字）
+  const [pop, setPop] = useState(null);           // {query, index, start, end}
+  // 组字期间照常分色；只有输入法把预编辑字留在 DOM 没进 state 时才退回普通显示
   const [imeLag, setImeLag] = useState(false);
-  const [links, setLinks] = useState([]);      // 待提交的关联 [{id,createdAt,excerpt}]
+  const [links, setLinks] = useState(() => (note?.links || []).map((l) => ({ id: l.id, createdAt: l.createdAt, excerpt: l.excerpt })));
   const [pickerOpen, setPickerOpen] = useState(false);
-  const atRef = useRef(null);                  // 唤起选择器时那个 @ 的位置
+  const [askDiscard, setAskDiscard] = useState(false);
+  const atRef = useRef(null);                     // 唤起选择器时那个 @ 的位置
   const ref = useRef(null);
   const ghostRef = useRef(null);
   const fileRef = useRef(null);
   const toast = useToast();
 
-  useEffect(() => {
-    const t = setTimeout(() => ref.current?.focus(), 60);
-    return () => clearTimeout(t);
-  }, []);
+  const linkIds = links.map((l) => l.id);
+  const origLinkIds = (note?.links || []).map((l) => l.id);
+  const dirty = editing && (
+    text !== (note.bodyText || '')
+    || fontSize !== (note.fontSize || 'md')
+    || linkIds.length !== origLinkIds.length
+    || linkIds.some((id) => !origLinkIds.includes(id))
+  );
 
-  const autoGrow = () => {
+  const autoGrow = (ratio) => {
     const el = ref.current;
     if (!el) return;
+    const max = window.innerHeight * (ratio || (editing ? 0.62 : 0.45));
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.45)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
   };
+
+  // 挂载：编辑态把光标放到末尾，接着往下写就行
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    autoGrow();
+    if (editing) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      return;
+    }
+    const t = setTimeout(() => el.focus(), 60);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const options = useMemo(() => {
     if (!pop) return [];
@@ -333,26 +395,28 @@ function Composer({ onCreated, tagsFlat }) {
         }
       }
     }
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submit(); }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submit(); return; }
+    if (e.key === 'Escape' && editing && !busy) { e.preventDefault(); requestCancel(); }
   };
 
   const onPaste = async (e) => {
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
-    if (!files.length) return;
+    if (!files.length || editing) return;
     e.preventDefault();
     await uploadFiles(files);
   };
 
   const submit = async () => {
     if (busy) return;
-    if (!text.trim() && !images.length) return;
+    if (!editing && !text.trim() && !images.length) return;
     setBusy(true);
     try {
-      const note = await api.createNote({ body: text, images: images.map((i) => i.token), fontSize, links: links.map((l) => l.id) });
-      setText(''); setImages([]); setLinks([]); setPop(null); setAaOpen(false); setFontSize('md');
-      if (ghostRef.current) ghostRef.current.style.transform = '';
-      if (ref.current) { ref.current.style.height = 'auto'; ref.current.focus(); }
-      onCreated(note);
+      await onSubmit({ body: text, fontSize, images: images.map((i) => i.token), links: linkIds });
+      if (!editing) {
+        setText(''); setImages([]); setLinks([]); setPop(null); setAaOpen(false); setFontSize('md');
+        if (ghostRef.current) ghostRef.current.style.transform = '';
+        if (ref.current) { ref.current.style.height = 'auto'; ref.current.focus(); }
+      }
     } catch (e) {
       toast(e.message, 'err');
     } finally {
@@ -360,17 +424,24 @@ function Composer({ onCreated, tagsFlat }) {
     }
   };
 
+  const requestCancel = () => {
+    if (busy) return;
+    if (dirty) { setAskDiscard(true); return; }
+    onCancel?.();
+  };
+
   const empty = !text.trim() && !images.length;
   const segments = segmentsOf(text);
+  const count = [...text].length;
 
   return (
-    <div className="composer">
+    <div className={`composer ${editing ? 'composer-inline' : ''}`}>
       <div className="composer-inner">
         {!imeLag && (
           <div className="composer-ghost" ref={ghostRef} aria-hidden="true" style={{ fontSize: FONT_PX[fontSize] }}>
             {text ? segments.map((sg, i) => (
               sg.c ? <span key={i} className={`tk-${sg.c}`}>{sg.t}</span> : <React.Fragment key={i}>{sg.t}</React.Fragment>
-            )) : <span className="ph">现在的想法是…</span>}
+            )) : <span className="ph">{editing ? '正文…' : '现在的想法是…'}</span>}
             {text.endsWith('\n') ? '\u200b' : null}
           </div>
         )}
@@ -389,13 +460,14 @@ function Composer({ onCreated, tagsFlat }) {
           }}
           onCompositionEnd={() => setImeLag(false)}
           onBlur={() => setTimeout(() => { setPop(null); setAaOpen(false); setImeLag(false); }, 160)}
-          placeholder="现在的想法是…"
+          placeholder={editing ? '正文…' : '现在的想法是…'}
           spellCheck={false}
           rows={1}
           className={imeLag ? 'ime-lag' : ''}
           style={{ fontSize: FONT_PX[fontSize] }}
         />
       </div>
+
       {images.length > 0 && (
         <div className="composer-thumbs">
           {images.map((im) => (
@@ -403,6 +475,13 @@ function Composer({ onCreated, tagsFlat }) {
               <img src={im.url} alt="" />
               <b onClick={() => setImages((l) => l.filter((x) => x.token !== im.token))}>×</b>
             </div>
+          ))}
+        </div>
+      )}
+      {editing && note.images?.length > 0 && (
+        <div className="composer-thumbs">
+          {note.images.filter((im) => im.url).map((im, i) => (
+            <div className="rm" key={i}><img src={im.url} alt="" /></div>
           ))}
         </div>
       )}
@@ -422,16 +501,19 @@ function Composer({ onCreated, tagsFlat }) {
         <div className="composer-tools">
           <button className="tool-btn" title="标签" aria-label="插入标签" onClick={insertTagMark}>#</button>
           <button
-            className="tool-btn"
-            title="关联另一篇笔记（也可直接打 @）"
+            className={`tool-btn tool-at ${pickerOpen ? 'on' : ''}`}
+            title="关联一篇笔记（也可直接打 @）"
             aria-label="关联笔记"
+            onMouseDown={(e) => e.stopPropagation()}
             onClick={() => { atRef.current = null; setPickerOpen(true); }}
           >
-            <IconLink />
+            @
           </button>
-          <button className="tool-btn" title="图片" aria-label="插入图片" onClick={() => fileRef.current?.click()}>
-            <IconImage />
-          </button>
+          {!editing && (
+            <button className="tool-btn" title="图片" aria-label="插入图片" onClick={() => fileRef.current?.click()}>
+              <IconImage />
+            </button>
+          )}
           <span className="tool-sep" />
           <button
             className={`tool-btn tool-aa ${aaOpen ? 'on' : ''}`}
@@ -448,11 +530,38 @@ function Composer({ onCreated, tagsFlat }) {
           <button className="tool-btn" title={LIST_HINT.ul} aria-label="无序列表" onClick={() => toggleList('ul')}>
             <IconListUl />
           </button>
+          {editing && (
+            <>
+              <span className="tool-sep" />
+              <button
+                className="tool-txt"
+                title="顺着关联一层层往前往后追"
+                onClick={() => onOpenChain?.(note)}
+              >
+                链路{(note.links?.length || 0) + (note.backlinks?.length || 0) > 0
+                  ? ` ${(note.links?.length || 0) + (note.backlinks?.length || 0)}`
+                  : ''}
+              </button>
+            </>
+          )}
         </div>
-        <span className="hint">⌘ + Enter 记下</span>
-        <button className="send-btn" onClick={submit} disabled={busy || empty} title="记下（⌘ + Enter）" aria-label="记下">
-          {busy ? <Spinner /> : <IconSend />}
-        </button>
+
+        {editing ? (
+          <>
+            <span className="hint">{count} 字</span>
+            <button className="btn btn-sm btn-ghost" onClick={requestCancel} disabled={busy}>取消</button>
+            <button className="btn btn-sm btn-primary" onClick={submit} disabled={busy || !dirty}>
+              {busy ? '保存中' : dirty ? '保存' : '已保存'}
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="hint">⌘ + Enter 记下</span>
+            <button className="send-btn" onClick={submit} disabled={busy || empty} title="记下（⌘ + Enter）" aria-label="记下">
+              {busy ? <Spinner /> : <IconSend />}
+            </button>
+          </>
+        )}
 
         {aaOpen && (
           <div className="aa-pop">
@@ -461,7 +570,7 @@ function Composer({ onCreated, tagsFlat }) {
                 key={f.key}
                 className={`aa-item ${fontSize === f.key ? 'on' : ''}`}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => { setFontSize(f.key); setAaOpen(false); ref.current?.focus(); }}
+                onClick={() => { setFontSize(f.key); setAaOpen(false); autoGrow(); ref.current?.focus(); }}
               >
                 <span style={{ fontSize: Math.max(f.px - 1, 12) }}>{f.label}</span>
                 <span className="aa-sample" style={{ fontSize: f.px }}>字</span>
@@ -475,7 +584,7 @@ function Composer({ onCreated, tagsFlat }) {
 
       <LinkPicker
         open={pickerOpen}
-        exclude={links.map((l) => l.id)}
+        exclude={[...(editing ? [note.id] : []), ...linkIds]}
         onPick={pickLink}
         onClose={() => { atRef.current = null; setPickerOpen(false); ref.current?.focus(); }}
       />
@@ -494,7 +603,35 @@ function Composer({ onCreated, tagsFlat }) {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={askDiscard}
+        title="放弃这次修改？"
+        desc="正文改过但还没保存，收起就没了。"
+        confirmText="放弃修改"
+        cancelText="继续编辑"
+        onCancel={() => setAskDiscard(false)}
+        onConfirm={() => { setAskDiscard(false); onCancel?.(); }}
+      />
     </div>
+  );
+}
+
+/** 顶部新建框：其实就是编辑器的「新建态」 */
+function Composer({ onCreated, tagsFlat }) {
+  return (
+    <NoteEditor
+      tagsFlat={tagsFlat}
+      onSubmit={async (payload) => {
+        const note = await api.createNote({
+          body: payload.body,
+          images: payload.images,
+          fontSize: payload.fontSize,
+          links: payload.links,
+        });
+        onCreated(note);
+      }}
+    />
   );
 }
 
@@ -518,7 +655,10 @@ function copyTextOf(note) {
   return parts.filter(Boolean).join('\n\n');
 }
 
-function NoteCard({ note, onEdit, onDelete, onOpen, onChain }) {
+function NoteCard({
+  note, onEdit, onDelete, onOpen, onChain, onTranslate,
+  editing, tagsFlat, onSaved, onCancelEdit,
+}) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [needsClamp, setNeedsClamp] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -555,6 +695,35 @@ function NoteCard({ note, onEdit, onDelete, onOpen, onChain }) {
   };
 
   const clamped = needsClamp && !expanded;
+
+  // 就地编辑：卡片原地变成输入框，不再盖一层弹窗——上下文的笔记仍然看得见
+  if (editing) {
+    return (
+      <div className="note note-edit">
+        <div className="note-meta">
+          <span className="note-time">{fmtDateTime(note.createdAt)}</span>
+          {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
+          <div className="note-edit-tools">
+            {(note.backlinks?.length > 0 || note.links?.length > 0) && (
+              <button onClick={() => onChain(note)}>链路 {(note.links?.length || 0) + (note.backlinks?.length || 0)}</button>
+            )}
+            <button onClick={() => onTranslate(note)}>译文</button>
+            <button className="danger" onClick={() => onDelete(note)}>删除</button>
+          </div>
+        </div>
+        <NoteEditor
+          note={note}
+          tagsFlat={tagsFlat}
+          onCancel={onCancelEdit}
+          onOpenChain={onChain}
+          onSubmit={async (p) => {
+            const n = await api.updateNote(note.id, { body: p.body, fontSize: p.fontSize, links: p.links });
+            onSaved(n);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className={`note ${menuOpen ? 'menu-open' : ''}`}>
@@ -632,6 +801,11 @@ function NoteCard({ note, onEdit, onDelete, onOpen, onChain }) {
         </div>
       )}
 
+      <button className="note-pencil" onClick={() => onEdit(note)} title="编辑这篇" aria-label="编辑这篇">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 20h4L18.5 9.5a2.6 2.6 0 0 0-3.6-3.6L4.5 16.5 4 20z" />
+        </svg>
+      </button>
       <button className={`note-copy ${copied ? 'copied' : ''}`} onClick={copy} title="复制这篇笔记" aria-label="复制这篇笔记">
         {copied ? <span className="note-copy-ok">✓</span> : <CopyIcon />}
       </button>
@@ -729,72 +903,21 @@ function ChainTree({ root, dir, onOpen }) {
   );
 }
 
-/* ---------------- 编辑弹窗（居中，不铺满屏，内容超了在弹窗内滚动） ---------------- */
-function NoteModal({ note, initialView = 'zh', onClose, onSaved, onRequestDelete, onPatched, onOpenNote }) {
-  const [body, setBody] = useState(note.bodyText);
-  const [saving, setSaving] = useState(false);
+/* ---------------- 详情弹窗：读正文 / 看译文 / 追链路（编辑已改成就地展开） ---------------- */
+function NoteModal({ note, initialView = 'zh', onClose, onRequestDelete, onOpenNote, onPatched, onEditRequest }) {
   const [view, setView] = useState(initialView);
   const [style, setStyle] = useState('idiomatic');
   const [translations, setTranslations] = useState(note.translations || {});
   const [translating, setTranslating] = useState(false);
   const [stale, setStale] = useState(false);
-  const [askDiscard, setAskDiscard] = useState(false);
   const [font, setFont] = useState(note.fontSize || 'md');
-  const [links, setLinks] = useState(note.links || []);
-  const [backlinks, setBacklinks] = useState(note.backlinks || []);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const taRef = useRef(null);
   const toast = useToast();
-  const dirty = body !== note.bodyText || font !== (note.fontSize || 'md');
 
-  const addLink = async (n) => {
-    setPickerOpen(false);
-    try {
-      const r = await api.linkNote(note.id, n.id);
-      setLinks(r.links);
-      setBacklinks(r.backlinks);
-      onPatched?.(r);
-      toast('已关联');
-    } catch (e) { toast(e.message, 'err'); }
-  };
+  const links = note.links || [];
+  const backlinks = note.backlinks || [];
+  const hasEn = Object.keys(translations).length > 0;
 
-  const removeLink = async (id) => {
-    try {
-      const r = await api.unlinkNote(note.id, id);
-      setLinks(r.links);
-      setBacklinks(r.backlinks);
-      onPatched?.(r);
-    } catch (e) { toast(e.message, 'err'); }
-  };
-
-  /** 沿着关联跳过去看源头；正文没存就先拦住，别把改动弄丢。链路视图里跳转继续留在链路视图 */
-  const goTo = (id) => {
-    if (dirty) { toast('正文还没保存，先保存再跳过去', 'err'); return; }
-    onOpenNote?.(id, view === 'chain' ? 'chain' : 'zh');
-  };
-
-  // 正文跟着内容长高，屏幕装不下的部分交给弹窗自己纵向滚动
-  const grow = useCallback(() => {
-    const el = taRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(200, el.scrollHeight)}px`;
-  }, []);
-
-  useEffect(() => {
-    if (view === 'zh') requestAnimationFrame(grow);
-  }, [view, grow, font]);
-
-  const save = async () => {
-    if (!dirty) return;
-    setSaving(true);
-    try {
-      const n = await api.updateNote(note.id, { body, fontSize: font });
-      if (Object.keys(translations).length) setStale(true);
-      onSaved(n);
-      toast('已保存');
-    } catch (e) { toast(e.message, 'err'); } finally { setSaving(false); }
-  };
+  const goTo = (id) => onOpenNote?.(id, view === 'chain' ? 'chain' : 'zh');
 
   const doTranslate = async () => {
     setTranslating(true);
@@ -803,138 +926,111 @@ function NoteModal({ note, initialView = 'zh', onClose, onSaved, onRequestDelete
       setTranslations(r.translations);
       setStale(false);
       setView('en');
+      onPatched?.({ ...note, translations: r.translations });
       toast('译文已生成');
     } catch (e) { toast(e.message, 'err'); } finally { setTranslating(false); }
   };
 
-  const requestClose = () => {
-    if (pickerOpen) { setPickerOpen(false); return; }
-    if (dirty && !saving) { setAskDiscard(true); return; }
-    onClose();
-  };
-
-  const hasEn = Object.keys(translations).length > 0;
-
   return (
-    <>
-      <Modal
-        open
-        onClose={requestClose}
-        head={(
-          <>
-            <span className="small muted mono">{fmtDateTime(note.createdAt)}</span>
-            {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
-            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-              {view === 'zh' && (
-                <div className="seg seg-font" title="字号">
-                  {FONT_SIZES.map((f) => (
-                    <button
-                      key={f.key}
-                      className={font === f.key ? 'on' : ''}
-                      onClick={() => setFont(f.key)}
-                      style={{ fontSize: Math.max(f.px - 2, 11) }}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {hasEn && view !== 'chain' && (
-                <div className="seg">
-                  <button className={view === 'zh' ? 'on' : ''} onClick={() => setView('zh')}>中文</button>
-                  <button className={view === 'en' ? 'on' : ''} onClick={() => setView('en')}>English</button>
-                </div>
-              )}
-              {view === 'chain'
-                ? <button className="btn-ghost btn btn-sm" onClick={() => setView('zh')}>返回正文</button>
-                : (
+    <Modal
+      open
+      onClose={onClose}
+      head={(
+        <>
+          <span className="small muted mono">{fmtDateTime(note.createdAt)}</span>
+          {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {view !== 'chain' && (
+              <div className="seg seg-font" title="阅读字号">
+                {FONT_SIZES.map((f) => (
                   <button
-                    className="btn-ghost btn btn-sm"
-                    onClick={() => setView('chain')}
-                    title="顺着关联一层层往前往后追"
+                    key={f.key}
+                    className={font === f.key ? 'on' : ''}
+                    onClick={() => setFont(f.key)}
+                    style={{ fontSize: Math.max(f.px - 2, 11) }}
                   >
-                    链路{links.length + backlinks.length > 0 ? ` ${links.length + backlinks.length}` : ''}
+                    {f.label}
                   </button>
-                )}
-              <button className="btn-ghost btn btn-sm" onClick={requestClose}>关闭</button>
-            </div>
-          </>
-        )}
-        foot={view === 'chain' ? (
-          <>
-            <button className="btn btn-sm btn-danger" onClick={() => onRequestDelete(note)}>删除</button>
-            <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={requestClose}>关闭</button>
-          </>
-        ) : (
-          <>
-            <button className="btn btn-sm" onClick={doTranslate} disabled={translating || !note.bodyText.trim()}>
+                ))}
+              </div>
+            )}
+            {hasEn && view !== 'chain' && (
+              <div className="seg">
+                <button className={view === 'zh' ? 'on' : ''} onClick={() => setView('zh')}>中文</button>
+                <button className={view === 'en' ? 'on' : ''} onClick={() => setView('en')}>English</button>
+              </div>
+            )}
+            {view === 'chain'
+              ? <button className="btn-ghost btn btn-sm" onClick={() => setView('zh')}>返回正文</button>
+              : (
+                <button
+                  className="btn-ghost btn btn-sm"
+                  onClick={() => setView('chain')}
+                  title="顺着关联一层层往前往后追"
+                >
+                  链路{links.length + backlinks.length > 0 ? ` ${links.length + backlinks.length}` : ''}
+                </button>
+              )}
+            <button className="btn-ghost btn btn-sm" onClick={onClose}>关闭</button>
+          </div>
+        </>
+      )}
+      foot={(
+        <>
+          {view !== 'chain' && (
+            <button className="btn btn-sm" onClick={doTranslate} disabled={translating || !(note.bodyText || '').trim()}>
               {translating ? <><Spinner dark /> 翻译中</> : hasEn ? '重新翻译' : '译成英文'}
             </button>
-            {hasEn && (
-              <div className="seg">
-                <button className={style === 'idiomatic' ? 'on' : ''} onClick={() => setStyle('idiomatic')}>地道版</button>
-                <button className={style === 'literal' ? 'on' : ''} onClick={() => setStyle('literal')}>直译版</button>
-              </div>
-            )}
-            <button className="btn btn-sm btn-danger" style={{ marginLeft: 'auto' }} onClick={() => onRequestDelete(note)}>删除</button>
-            <button className="btn btn-sm btn-primary" onClick={save} disabled={!dirty || saving}>
-              {saving ? '保存中' : dirty ? '保存' : '已保存'}
-            </button>
-          </>
-        )}
-      >
-        {view === 'chain' ? (
-          <div className="chain-wrap">
-            <div className="small muted" style={{ marginBottom: 14 }}>
-              点左边箭头继续追一层（最多 5 层），点任意一行直接打开那篇。
+          )}
+          {hasEn && view === 'en' && (
+            <div className="seg">
+              <button className={style === 'idiomatic' ? 'on' : ''} onClick={() => setStyle('idiomatic')}>地道版</button>
+              <button className={style === 'literal' ? 'on' : ''} onClick={() => setStyle('literal')}>直译版</button>
             </div>
-            <ChainTree root={{ id: note.id, links, backlinks }} dir="up" onOpen={goTo} />
-            <ChainTree root={{ id: note.id, links, backlinks }} dir="down" onOpen={goTo} />
+          )}
+          <button className="btn btn-sm btn-danger" style={{ marginLeft: 'auto' }} onClick={() => onRequestDelete(note)}>删除</button>
+          <button className="btn btn-sm" onClick={() => onEditRequest?.(note)}>编辑</button>
+          <button className="btn btn-sm btn-primary" onClick={onClose}>关闭</button>
+        </>
+      )}
+    >
+      {view === 'chain' ? (
+        <div className="chain-wrap">
+          <div className="small muted" style={{ marginBottom: 14 }}>
+            点左边箭头继续追一层（最多 5 层），点任意一行直接打开那篇。
           </div>
-        ) : view === 'zh' ? (
-          <>
-            <textarea
-              ref={taRef}
-              className="editor editor-modal"
-              value={body}
-              onChange={(e) => { setBody(e.target.value); grow(); }}
-              spellCheck={false}
-              style={{ fontSize: FONT_PX[font] }}
-            />
-            <div className="small muted" style={{ marginTop: 8 }}>
-              标签写在正文里（`#标签` 或 `#父/子`），保存后自动归到卡片顶部；列表用每行开头的 `- `、`· `、`1. `、`a. `。
+          <ChainTree root={{ id: note.id, links, backlinks }} dir="up" onOpen={goTo} />
+          <ChainTree root={{ id: note.id, links, backlinks }} dir="down" onOpen={goTo} />
+        </div>
+      ) : view === 'zh' ? (
+        <>
+          <SafeHtml className={`note-body fs-${font}`} html={note.bodyHtml} />
+          {note.images?.length > 0 && (
+            <div className="note-imgs" style={{ marginTop: 14 }}>
+              {note.images.map((im, i) => im.url ? <img key={i} src={im.url} alt="" /> : null)}
             </div>
-            {note.images?.length > 0 && (
-              <div className="note-imgs" style={{ marginTop: 14 }}>
-                {note.images.map((im, i) => im.url ? <img key={i} src={im.url} alt="" /> : null)}
-              </div>
-            )}
-
+          )}
+          {(links.length > 0 || backlinks.length > 0) && (
             <div className="modal-links">
               <div className="modal-links-head">
                 <span>关联的笔记</span>
-                <button className="btn-ghost btn btn-sm" onClick={() => setPickerOpen(true)}>＋ 关联一篇</button>
+                <button className="btn-ghost btn btn-sm" onClick={() => onEditRequest?.(note)}>＋ 编辑时可加</button>
               </div>
-              {links.length === 0 && (
-                <div className="small muted">还没有关联。写作时直接打一个 @ 就能加。</div>
-              )}
+              {links.length === 0 && <div className="small muted">还没有指向别的笔记。</div>}
               {links.length > 0 && (
                 <div className="link-row">
                   {links.map((l) => (
-                    <span className="link-chip" key={l.id}>
-                      <button className="link-chip-main" onClick={() => goTo(l.id)} title={l.excerpt}>
-                        <span className="link-chip-time">{shortTime(l.createdAt)}</span>
-                        <span className="link-chip-text">{l.excerpt}</span>
-                      </button>
-                      <b onClick={() => removeLink(l.id)} title="取消关联">×</b>
-                    </span>
+                    <button key={l.id} className="link-chip" onClick={() => goTo(l.id)} title={l.excerpt}>
+                      <span className="link-chip-time">{shortTime(l.createdAt)}</span>
+                      <span className="link-chip-text">{l.excerpt}</span>
+                    </button>
                   ))}
                 </div>
               )}
               {backlinks.length > 0 && (
                 <>
                   <div className="small muted" style={{ margin: '14px 0 6px' }}>
-                    被这 {backlinks.length} 篇提到（点开看是哪一条的思路延伸过来的）
+                    被这 {backlinks.length} 篇提到
                   </div>
                   <div className="link-row">
                     {backlinks.map((l) => (
@@ -947,38 +1043,21 @@ function NoteModal({ note, initialView = 'zh', onClose, onSaved, onRequestDelete
                 </>
               )}
             </div>
-          </>
-        ) : (
-          <>
-            {stale && (
-              <div className="notice" style={{ marginBottom: 12 }}>
-                原文已改动，<strong>这份译文对应的是旧版本</strong>。点「重新翻译」更新。
-              </div>
-            )}
-            <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.85, fontSize: FONT_PX[font] }}>
-              {translations[style] || '这个版本还没生成'}
+          )}
+        </>
+      ) : (
+        <>
+          {stale && (
+            <div className="notice" style={{ marginBottom: 12 }}>
+              原文已改动，<strong>这份译文对应的是旧版本</strong>。点「重新翻译」更新。
             </div>
-          </>
-        )}
-      </Modal>
-
-      <LinkPicker
-        open={pickerOpen}
-        exclude={[note.id, ...links.map((l) => l.id)]}
-        onPick={addLink}
-        onClose={() => setPickerOpen(false)}
-      />
-
-      <ConfirmDialog
-        open={askDiscard}
-        title="放弃这次修改？"
-        desc="正文改过但还没保存，关掉就没了。"
-        confirmText="放弃修改"
-        cancelText="继续编辑"
-        onCancel={() => setAskDiscard(false)}
-        onConfirm={() => { setAskDiscard(false); onClose(); }}
-      />
-    </>
+          )}
+          <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.85, fontSize: FONT_PX[font] }}>
+            {translations[style] || '这个版本还没生成'}
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -991,8 +1070,9 @@ export default function Stream() {
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [done, setDone] = useState(false);
-  const [active, setActive] = useState(null);   // 正在编辑的笔记
+  const [active, setActive] = useState(null);   // 正在看的笔记（详情/链路/译文）
   const [activeView, setActiveView] = useState('zh'); // 打开时停在正文还是链路
+  const [editingId, setEditingId] = useState(null);   // 正在就地编辑的笔记
   const [deleting, setDeleting] = useState(null); // 待确认删除的笔记
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [tagsFlat, setTagsFlat] = useState([]);
@@ -1029,6 +1109,15 @@ export default function Stream() {
     io.observe(el);
     return () => io.disconnect();
   }, [load, loading, done]);
+
+  // 进编辑态把那张卡滚进视野（重排后高度会变，等一帧再滚）
+  useEffect(() => {
+    if (!editingId) return undefined;
+    const t = setTimeout(() => {
+      document.querySelector('.note-edit')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 80);
+    return () => clearTimeout(t);
+  }, [editingId]);
 
   const onCreated = (note) => {
     setItems((l) => [note, ...l]);
@@ -1081,10 +1170,23 @@ export default function Stream() {
         <NoteCard
           key={n.id}
           note={n}
-          onEdit={(x) => { setActiveView('zh'); setActive(x); }}
+          tagsFlat={tagsFlat}
+          editing={editingId === n.id}
+          onEdit={(x) => setEditingId(x.id)}
+          onCancelEdit={() => setEditingId(null)}
+          onSaved={(x) => {
+            setItems((l) => l.map((it) => (it.id === x.id ? x : it)));
+            setEditingId(null);
+            api.tags().then((d) => setTagsFlat(d.flat)).catch(() => {});
+            refresh();
+          }}
           onDelete={setDeleting}
           onOpen={openNoteById}
           onChain={(x) => { setActiveView('chain'); setActive(x); }}
+          onTranslate={(x) => {
+            setActiveView(Object.keys(x.translations || {}).length ? 'en' : 'zh');
+            setActive(x);
+          }}
         />
       ))}
 
@@ -1099,16 +1201,17 @@ export default function Stream() {
           initialView={activeView}
           onClose={() => setActive(null)}
           onRequestDelete={(n) => setDeleting(n)}
-          onSaved={(n) => {
-            setActive(n);
-            setItems((l) => l.map((x) => (x.id === n.id ? n : x)));
-            refresh();
-          }}
           onPatched={(n) => {
             setActive(n);
             setItems((l) => l.map((x) => (x.id === n.id ? n : x)));
           }}
           onOpenNote={openNoteById}
+          onEditRequest={(n) => {
+            setActive(null);
+            // 从链路跳过来的是列表外的笔记，就地编辑需要卡片在列表里
+            if (items.some((it) => it.id === n.id)) setEditingId(n.id);
+            else toast('这篇不在当前列表里，切到「全部」再编辑', 'err');
+          }}
         />
       )}
 
