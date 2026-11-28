@@ -27,9 +27,10 @@ function TagNode({ node, level, current, onPick }) {
       >
         {kids.length > 0 ? (
           <span
-            className="tag-caret"
+            className={`tag-caret ${open ? 'open' : ''}`}
+            title={open ? '收起子标签' : '展开子标签'}
             onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-          >{open ? '▾' : '▸'}</span>
+          >▸</span>
         ) : <span className="tag-caret" />}
         <span className="hash">#</span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</span>
@@ -39,9 +40,16 @@ function TagNode({ node, level, current, onPick }) {
             : node.branch_count}
         </span>
       </div>
-      {open && kids.map((c) => (
-        <TagNode key={c.path} node={c} level={level + 1} current={current} onPick={onPick} />
-      ))}
+      {/* 子标签常驻 DOM，靠 grid 0fr → 1fr 做展开/收起，箭头同时转 90° */}
+      {kids.length > 0 && (
+        <div className={`tag-kids ${open ? 'open' : ''}`}>
+          <div className="tag-kids-inner">
+            {kids.map((c) => (
+              <TagNode key={c.path} node={c} level={level + 1} current={current} onPick={onPick} />
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -102,7 +110,9 @@ function Sidebar() {
               <span>全部笔记</span>
               <span className="cnt">{boot?.counts?.notes ?? ''}</span>
             </NavLink>
-            <NavLink to="/?untagged=1" className={`side-item ${untagged ? 'active' : ''}`}>
+            {/* 用函数式 className：NavLink 默认会给匹配的链接补一个 active 类，
+                而它只按路径匹配，「未分类」的路径也是 /，会在「全部笔记」时被一起点亮 */}
+            <NavLink to="/?untagged=1" className={() => `side-item ${untagged ? 'active' : ''}`}>
               <span style={{ color: '#8ea6bb' }}>未分类</span>
               <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
             </NavLink>

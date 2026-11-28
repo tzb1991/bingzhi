@@ -118,3 +118,20 @@ export function segmentsOf(text) {
   }
   return out;
 }
+
+/* ---------------- 读的时候：标签接在正文前面 ---------------- */
+
+const escHtml = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/**
+ * 标签是正文的引子，不是元信息：把它拼到第一段最前面，跟正文同一行。
+ * 后端存的 body_html 里没有标签（保存时被抽出来单独存了），显示时在这儿补回来。
+ * 正文以列表开头（没有 <p>）时，标签单独占一行，不去破坏列表结构。
+ */
+export function htmlWithTags(html, tags) {
+  const list = (tags || []).filter(Boolean);
+  if (!list.length) return html || '';
+  const chips = list.map((t) => `<span class="body-tag">#${escHtml(t)}</span>`).join(' ');
+  const s = String(html || '');
+  return /^<p>/.test(s) ? s.replace(/^<p>/, `<p>${chips} `) : `<p>${chips}</p>${s}`;
+}

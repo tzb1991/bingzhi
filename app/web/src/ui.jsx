@@ -22,7 +22,7 @@ export function ToastHost({ children }) {
 }
 
 /* ---------- 富文本（只放行白名单标签） ---------- */
-const ALLOWED = /^(p|strong|b|em|i|ul|ol|li|br|a|code|blockquote)$/i;
+const ALLOWED = /^(p|strong|b|em|i|ul|ol|li|br|a|code|blockquote|span)$/i;
 
 export function SafeHtml({ html, className }) {
   const clean = String(html || '')
@@ -33,6 +33,12 @@ export function SafeHtml({ html, className }) {
       if (name === 'a') {
         const href = (tag.match(/href=["']([^"']*)["']/i) || [])[1] || '';
         return `<a href="${href.replace(/"/g, '&quot;')}" target="_blank" rel="noreferrer">`.replace(/^<a/, tag.startsWith('</') ? '</a' : '<a');
+      }
+      // span 只放行行内标签片（正文开头的 #标签），class 之外的属性一律丢掉
+      if (name === 'span') {
+        if (tag.startsWith('</')) return '</span>';
+        const cls = (tag.match(/class=["']([^"']*)["']/i) || [])[1] || '';
+        return /^(body-tag|tk-tag)$/.test(cls) ? `<span class="${cls}">` : '<span>';
       }
       return tag;
     });

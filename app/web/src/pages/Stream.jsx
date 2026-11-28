@@ -6,7 +6,7 @@ import {
 } from '../ui.jsx';
 import { useApp } from '../App.jsx';
 import {
-  UL_MARKS, OL_MARKS, splitLine, nextMarkOf, applyListBlock, segmentsOf,
+  UL_MARKS, OL_MARKS, splitLine, nextMarkOf, applyListBlock, segmentsOf, htmlWithTags,
 } from '../textmarks.js';
 
 /* ---------------- 输入框 ---------------- */
@@ -684,12 +684,16 @@ function NoteCard({
   const menuRef = useRef(null);
   const toast = useToast();
 
+  // 标签跟正文同一行：拼进第一段，读起来是「#每日随笔 生活应该…」而不是头顶一排徽章
+  const tagKey = (note.tags || []).join('|');
+  const bodyHtml = useMemo(() => htmlWithTags(note.bodyHtml, note.tags), [note.bodyHtml, tagKey]);
+
   // 量真实内容高度；max-height 不影响 scrollHeight，所以折叠状态下也能量准
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
     setNeedsClamp(el.scrollHeight > CLAMP_PX + CLAMP_TOLERANCE);
-  }, [note.bodyHtml, note.fontSize]);
+  }, [bodyHtml, note.fontSize]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -738,7 +742,6 @@ function NoteCard({
     >
       <div className="note-meta">
         <span className="note-time">{fmtDateTime(note.createdAt)}</span>
-        {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
         {note.translations && Object.keys(note.translations).length > 0 && <span className="chip">EN</span>}
 
         <div className="note-menu" ref={menuRef}>
@@ -772,7 +775,7 @@ function NoteCard({
         className={`note-clamp ${clamped ? 'on' : ''}`}
         style={clamped ? { maxHeight: CLAMP_PX } : undefined}
       >
-        <SafeHtml className={`note-body fs-${note.fontSize || 'md'}`} html={note.bodyHtml} />
+        <SafeHtml className={`note-body fs-${note.fontSize || 'md'}`} html={bodyHtml} />
       </div>
 
       {needsClamp && (
@@ -948,7 +951,6 @@ function NoteModal({ note, canEdit, initialView = 'zh', onClose, onLocate, onPat
       head={(
         <>
           <span className="small muted mono">{fmtDateTime(note.createdAt)}</span>
-          {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
           {view === 'chain' && <span className="chip">链路</span>}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
             {view !== 'chain' && (
@@ -1018,7 +1020,7 @@ function NoteModal({ note, canEdit, initialView = 'zh', onClose, onLocate, onPat
         </div>
       ) : view === 'zh' ? (
         <>
-          <SafeHtml className={`note-body fs-${font}`} html={note.bodyHtml} />
+          <SafeHtml className={`note-body fs-${font}`} html={htmlWithTags(note.bodyHtml, note.tags)} />
           {note.images?.length > 0 && (
             <div className="note-imgs" style={{ marginTop: 14 }}>
               {note.images.map((im, i) => im.url ? <img key={i} src={im.url} alt="" /> : null)}
