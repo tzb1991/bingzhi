@@ -37,6 +37,7 @@ app/
 │   ├── text.js             标签、引用、观察条目的解析与校验
 │   ├── reparse.js          改了解析规则后，重解析历史报告（不花钱）
 │   ├── import-cli.js       命令行导入，不开界面也能建库
+│   ├── backup.js           每日备份到 ~/Documents/冰知备份（保留 7 天）
 │   └── dev.js              开发模式（同时起前后端）
 ├── observers/              观察器配置（加一份 json 就多一个视角）
 │   ├── registry.json       全部 13 个观察器的登记表（enabled 决定是否出现）
@@ -54,6 +55,14 @@ app/
 ```
 
 `data/` 整个拷走就是备份。也可以在设置页导出全库 JSON / 全量 Markdown。
+
+## 数据与备份
+
+每次启动（当天第一次）自动把数据快照到 `~/Documents/冰知备份/bingzhi-YYYY-MM-DD/`，保留最近 7 天，超期自动清理。库里用 `VACUUM INTO` 生成一致快照，不是直接拷正在写的 `.db`。
+
+- 关掉：启动前设 `BINGZHI_NO_BACKUP=1`
+- 恢复：把备份目录里的 `bingzhi.db` 和 `images/` 覆盖回 `app/data/`（先关掉服务）
+- 备份里含设置项（包括 API Key），只存在本机，不要外发
 
 ## 加一个观察器
 
