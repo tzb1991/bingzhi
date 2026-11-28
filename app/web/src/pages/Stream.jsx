@@ -175,7 +175,6 @@ function NoteEditor({
   onSubmit,
   onCancel,
   onOpenChain,
-  onRequestDelete,
 }) {
   const editing = !!note;
   const [text, setText] = useState(note?.bodyText || '');
@@ -641,13 +640,6 @@ function Composer({ onCreated, tagsFlat }) {
 const CLAMP_PX = 168;
 const CLAMP_TOLERANCE = 24; // 少一点点不折，免得为了半行字多一个按钮
 
-const CopyIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="9" y="9" width="11" height="11" rx="2.2" />
-    <path d="M15 5.5A2.5 2.5 0 0 0 12.5 3H6.2A2.2 2.2 0 0 0 4 5.2v6.3A2.5 2.5 0 0 0 6.5 14" />
-  </svg>
-);
-
 function copyTextOf(note) {
   const parts = [note.bodyText || ''];
   const imgs = (note.images || []).filter((im) => im.url).map((im) => im.url);
@@ -657,12 +649,11 @@ function copyTextOf(note) {
 
 function NoteCard({
   note, onEdit, onDelete, onOpen, onChain, onTranslate,
-  editing, tagsFlat, onSaved, onCancelEdit,
+  editing, tagsFlat, onSaved, onCancelEdit, flash,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [needsClamp, setNeedsClamp] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
   const bodyRef = useRef(null);
   const menuRef = useRef(null);
   const toast = useToast();
@@ -688,10 +679,7 @@ function NoteCard({
 
   const copy = async () => {
     const ok = await copyToClipboard(copyTextOf(note));
-    if (!ok) { toast('复制失败，请手动选中文字', 'err'); return; }
-    setCopied(true);
-    toast('已复制这篇笔记');
-    setTimeout(() => setCopied(false), 1400);
+    toast(ok ? '已复制这篇笔记' : '复制失败，请手动选中文字', ok ? 'ok' : 'err');
   };
 
   const clamped = needsClamp && !expanded;
@@ -699,17 +687,10 @@ function NoteCard({
   // 就地编辑：卡片原地变成输入框，不再盖一层弹窗——上下文的笔记仍然看得见
   if (editing) {
     return (
-      <div className="note note-edit">
+      <div className="note note-edit" data-note-id={note.id}>
         <div className="note-meta">
           <span className="note-time">{fmtDateTime(note.createdAt)}</span>
           {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
-          <div className="note-edit-tools">
-            {(note.backlinks?.length > 0 || note.links?.length > 0) && (
-              <button onClick={() => onChain(note)}>链路 {(note.links?.length || 0) + (note.backlinks?.length || 0)}</button>
-            )}
-            <button onClick={() => onTranslate(note)}>译文</button>
-            <button className="danger" onClick={() => onDelete(note)}>删除</button>
-          </div>
         </div>
         <NoteEditor
           note={note}
@@ -726,7 +707,10 @@ function NoteCard({
   }
 
   return (
-    <div className={`note ${menuOpen ? 'menu-open' : ''}`}>
+    <div
+      className={`note ${menuOpen ? 'menu-open' : ''} ${flash ? 'note-flash' : ''}`}
+      data-note-id={note.id}
+    >
       <div className="note-meta">
         <span className="note-time">{fmtDateTime(note.createdAt)}</span>
         {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
@@ -749,6 +733,9 @@ function NoteCard({
             <div className="note-menu-pop" role="menu">
               <button role="menuitem" onClick={() => { setMenuOpen(false); onEdit(note); }}>编辑</button>
               <button role="menuitem" onClick={() => { setMenuOpen(false); copy(); }}>复制全文</button>
+              <button role="menuitem" onClick={() => { setMenuOpen(false); onTranslate(note); }}>
+                {Object.keys(note.translations || {}).length ? '看译文' : '译成英文'}
+              </button>
               <button role="menuitem" className="danger" onClick={() => { setMenuOpen(false); onDelete(note); }}>删除</button>
             </div>
           )}
@@ -800,15 +787,6 @@ function NoteCard({
           )}
         </div>
       )}
-
-      <button className="note-pencil" onClick={() => onEdit(note)} title="编辑这篇" aria-label="编辑这篇">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 20h4L18.5 9.5a2.6 2.6 0 0 0-3.6-3.6L4.5 16.5 4 20z" />
-        </svg>
-      </button>
-      <button className={`note-copy ${copied ? 'copied' : ''}`} onClick={copy} title="复制这篇笔记" aria-label="复制这篇笔记">
-        {copied ? <span className="note-copy-ok">✓</span> : <CopyIcon />}
-      </button>
     </div>
   );
 }
@@ -903,8 +881,8 @@ function ChainTree({ root, dir, onOpen }) {
   );
 }
 
-/* ---------------- 详情弹窗：读正文 / 看译文 / 追链路（编辑已改成就地展开） ---------------- */
-function NoteModal({ note, initialView = 'zh', onClose, onRequestDelete, onOpenNote, onPatched, onEditRequest }) {
+/* ---------------- 详情弹窗：只负责读（正文 / 译文 / 链路），所有写操作都在列表卡片上 ---------------- */
+function NoteModal({ note, canEdit, initialView = 'zh', onClose, onLocate, onPatched, onEditRequest }) {
   const [view, setView] = useState(initialView);
   const [style, setStyle] = useState('idiomatic');
   const [translations, setTranslations] = useState(note.translations || {});
@@ -917,7 +895,7 @@ function NoteModal({ note, initialView = 'zh', onClose, onRequestDelete, onOpenN
   const backlinks = note.backlinks || [];
   const hasEn = Object.keys(translations).length > 0;
 
-  const goTo = (id) => onOpenNote?.(id, view === 'chain' ? 'chain' : 'zh');
+  const goTo = (id) => onLocate?.(id);
 
   const doTranslate = async () => {
     setTranslating(true);
@@ -931,6 +909,13 @@ function NoteModal({ note, initialView = 'zh', onClose, onRequestDelete, onOpenN
     } catch (e) { toast(e.message, 'err'); } finally { setTranslating(false); }
   };
 
+  // 从卡片菜单点「译成英文」进来：还没译文就直接翻，不用再点一次
+  useEffect(() => {
+    if (initialView !== 'en' || hasEn || !(note.bodyText || '').trim()) return;
+    doTranslate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <Modal
       open
@@ -939,6 +924,7 @@ function NoteModal({ note, initialView = 'zh', onClose, onRequestDelete, onOpenN
         <>
           <span className="small muted mono">{fmtDateTime(note.createdAt)}</span>
           {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
+          {view === 'chain' && <span className="chip">链路</span>}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
             {view !== 'chain' && (
               <div className="seg seg-font" title="阅读字号">
@@ -960,44 +946,47 @@ function NoteModal({ note, initialView = 'zh', onClose, onRequestDelete, onOpenN
                 <button className={view === 'en' ? 'on' : ''} onClick={() => setView('en')}>English</button>
               </div>
             )}
-            {view === 'chain'
-              ? <button className="btn-ghost btn btn-sm" onClick={() => setView('zh')}>返回正文</button>
-              : (
-                <button
-                  className="btn-ghost btn btn-sm"
-                  onClick={() => setView('chain')}
-                  title="顺着关联一层层往前往后追"
-                >
-                  链路{links.length + backlinks.length > 0 ? ` ${links.length + backlinks.length}` : ''}
-                </button>
-              )}
+            {view !== 'chain' && (
+              <button
+                className="btn-ghost btn btn-sm"
+                onClick={() => setView('chain')}
+                title="顺着关联一层层往前往后追"
+              >
+                链路{links.length + backlinks.length > 0 ? ` ${links.length + backlinks.length}` : ''}
+              </button>
+            )}
             <button className="btn-ghost btn btn-sm" onClick={onClose}>关闭</button>
           </div>
         </>
       )}
-      foot={(
+      foot={view === 'chain' ? undefined : (
         <>
-          {view !== 'chain' && (
-            <button className="btn btn-sm" onClick={doTranslate} disabled={translating || !(note.bodyText || '').trim()}>
-              {translating ? <><Spinner dark /> 翻译中</> : hasEn ? '重新翻译' : '译成英文'}
-            </button>
-          )}
+          <button className="btn btn-sm" onClick={doTranslate} disabled={translating || !(note.bodyText || '').trim()}>
+            {translating ? <><Spinner dark /> 翻译中</> : hasEn ? '重新翻译' : '译成英文'}
+          </button>
           {hasEn && view === 'en' && (
             <div className="seg">
               <button className={style === 'idiomatic' ? 'on' : ''} onClick={() => setStyle('idiomatic')}>地道版</button>
               <button className={style === 'literal' ? 'on' : ''} onClick={() => setStyle('literal')}>直译版</button>
             </div>
           )}
-          <button className="btn btn-sm btn-danger" style={{ marginLeft: 'auto' }} onClick={() => onRequestDelete(note)}>删除</button>
-          <button className="btn btn-sm" onClick={() => onEditRequest?.(note)}>编辑</button>
-          <button className="btn btn-sm btn-primary" onClick={onClose}>关闭</button>
+          {canEdit && (
+            <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => onEditRequest?.(note)}>编辑</button>
+          )}
+          <button
+            className="btn btn-sm btn-primary"
+            style={{ marginLeft: canEdit ? 0 : 'auto' }}
+            onClick={onClose}
+          >
+            关闭
+          </button>
         </>
       )}
     >
       {view === 'chain' ? (
         <div className="chain-wrap">
           <div className="small muted" style={{ marginBottom: 14 }}>
-            点左边箭头继续追一层（最多 5 层），点任意一行直接打开那篇。
+            点左边箭头继续追一层（最多 5 层）；点任意一行，回到列表里的那篇。
           </div>
           <ChainTree root={{ id: note.id, links, backlinks }} dir="up" onOpen={goTo} />
           <ChainTree root={{ id: note.id, links, backlinks }} dir="down" onOpen={goTo} />
@@ -1014,7 +1003,6 @@ function NoteModal({ note, initialView = 'zh', onClose, onRequestDelete, onOpenN
             <div className="modal-links">
               <div className="modal-links-head">
                 <span>关联的笔记</span>
-                <button className="btn-ghost btn btn-sm" onClick={() => onEditRequest?.(note)}>＋ 编辑时可加</button>
               </div>
               {links.length === 0 && <div className="small muted">还没有指向别的笔记。</div>}
               {links.length > 0 && (
@@ -1077,6 +1065,7 @@ export default function Stream() {
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [tagsFlat, setTagsFlat] = useState([]);
   const [savedId, setSavedId] = useState(null);
+  const [flashId, setFlashId] = useState(null);   // 从链路/关联跳过来的那篇，在列表里闪一下
   const sentinel = useRef(null);
   const toast = useToast();
   const { refresh, boot } = useApp();
@@ -1127,12 +1116,21 @@ export default function Stream() {
     api.tags().then((d) => setTagsFlat(d.flat)).catch(() => {});
   };
 
-  /** 顺着一枚关联跳到那篇笔记：列表里已加载的直接用，没加载的补一次 */
-  const openNoteById = async (id, view = 'zh') => {
-    setActiveView(view);
-    const local = items.find((x) => x.id === id);
-    if (local) { setActive(local); return; }
-    try { setActive(await api.note(id)); } catch (e) { toast(e.message, 'err'); }
+  /** 顺着关联（或链路里的一行）跳过去：列表里已经有的就滚过去并闪一下，没有的才在弹窗里读它 */
+  const openNoteById = async (id) => {
+    if (items.some((x) => x.id === id)) {
+      setActive(null);
+      setFlashId(id);
+      window.setTimeout(() => {
+        document.querySelector(`[data-note-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 80);
+      window.setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 1900);
+      return;
+    }
+    try {
+      setActive(await api.note(id));
+      setActiveView('zh');
+    } catch (e) { toast(e.message, 'err'); }
   };
 
   const confirmDelete = async () => {
@@ -1172,6 +1170,7 @@ export default function Stream() {
           note={n}
           tagsFlat={tagsFlat}
           editing={editingId === n.id}
+          flash={flashId === n.id}
           onEdit={(x) => setEditingId(x.id)}
           onCancelEdit={() => setEditingId(null)}
           onSaved={(x) => {
@@ -1183,10 +1182,7 @@ export default function Stream() {
           onDelete={setDeleting}
           onOpen={openNoteById}
           onChain={(x) => { setActiveView('chain'); setActive(x); }}
-          onTranslate={(x) => {
-            setActiveView(Object.keys(x.translations || {}).length ? 'en' : 'zh');
-            setActive(x);
-          }}
+          onTranslate={(x) => { setActiveView('en'); setActive(x); }}
         />
       ))}
 
@@ -1198,19 +1194,18 @@ export default function Stream() {
         <NoteModal
           key={active.id}
           note={active}
+          canEdit={items.some((x) => x.id === active.id)}
           initialView={activeView}
           onClose={() => setActive(null)}
-          onRequestDelete={(n) => setDeleting(n)}
+          onLocate={openNoteById}
           onPatched={(n) => {
             setActive(n);
             setItems((l) => l.map((x) => (x.id === n.id ? n : x)));
           }}
-          onOpenNote={openNoteById}
           onEditRequest={(n) => {
             setActive(null);
-            // 从链路跳过来的是列表外的笔记，就地编辑需要卡片在列表里
-            if (items.some((it) => it.id === n.id)) setEditingId(n.id);
-            else toast('这篇不在当前列表里，切到「全部」再编辑', 'err');
+            // 能进弹窗的笔记一定在列表里（列表外的只在弹窗里读，不给编辑入口）
+            setEditingId(n.id);
           }}
         />
       )}

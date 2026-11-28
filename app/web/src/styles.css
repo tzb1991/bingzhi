@@ -255,13 +255,6 @@ input, textarea, select { font: inherit; color: inherit; }
 /* ---------- 就地编辑：卡片原地变成输入框 ---------- */
 .note-edit { padding-bottom: 14px; z-index: 20; }
 .note-edit .note-meta { margin-bottom: 10px; }
-.note-edit-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
-.note-edit-tools button {
-  border: 0; background: transparent; color: var(--ink-3);
-  font-size: 12px; padding: 2px 7px; border-radius: 6px; line-height: 1.6;
-}
-.note-edit-tools button:hover { background: #eef3f7; color: var(--ink); }
-.note-edit-tools button.danger:hover { background: #fdf3f1; color: var(--danger); }
 
 /* 编辑态复用输入框内核，但去掉自己那层边框与投影（外层卡片已经有了） */
 .composer.composer-inline {
@@ -321,10 +314,20 @@ input, textarea, select { font: inherit; color: inherit; }
 
 .note {
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-  padding: 14px 16px 30px; margin-bottom: 10px;
+  padding: 14px 16px; margin-bottom: 10px;
   transition: 0.14s; position: relative;
 }
 .note:hover { border-color: #d3e0e8; box-shadow: 0 2px 10px -6px rgba(14, 36, 56, 0.3); }
+/* 从链路/关联跳过来时闪一下，告诉眼睛「就是这条」 */
+.note-flash {
+  border-color: var(--accent);
+  animation: noteFlash 1.8s ease;
+}
+@keyframes noteFlash {
+  0% { background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
+  70% { background: var(--accent-soft); box-shadow: 0 0 0 3px transparent; }
+  100% { background: var(--panel); box-shadow: none; }
+}
 /* 正文普通文本：可选中、可复制，不再整卡可点 */
 .note-body { font-size: 14.5px; line-height: 1.78; white-space: pre-wrap; word-break: break-word; }
 .note-body.fs-sm { font-size: 13px; }
@@ -361,17 +364,17 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .note-expand:hover { text-decoration: underline; }
 
-/* 三个点：默认藏起来，鼠标移入整卡时下滑淡入 */
+/* 三个点：卡片上唯一的操作入口，平时半淡，鼠标移入整卡完全显形 */
 .note-menu { margin-left: auto; position: relative; display: flex; }
 .note-menu-btn {
   border: 0; background: transparent; color: var(--ink-3);
   width: 26px; height: 22px; border-radius: 7px; display: grid; place-items: center;
-  opacity: 0; transform: translateY(-5px); transition: opacity 0.16s, transform 0.16s, background 0.16s;
+  opacity: 0.55; transition: opacity 0.16s, background 0.16s, color 0.16s;
 }
 .note:hover .note-menu-btn,
 .note:focus-within .note-menu-btn,
 .note.menu-open .note-menu-btn,
-.note-menu-btn:focus-visible { opacity: 1; transform: none; }
+.note-menu-btn:focus-visible { opacity: 1; }
 .note-menu-btn:hover { background: #eef3f7; color: var(--ink); }
 .note-menu-pop {
   position: absolute; right: 0; top: 26px; z-index: 30;
@@ -388,29 +391,9 @@ input, textarea, select { font: inherit; color: inherit; }
 .note-menu-pop button.danger { color: var(--danger); }
 .note-menu-pop button.danger:hover { background: #fdf3f1; }
 
-/* 右下角快捷复制 */
-.note-copy {
-  position: absolute; right: 8px; bottom: 6px;
-  border: 0; background: transparent; color: var(--ink-3);
-  width: 28px; height: 24px; border-radius: 7px; display: grid; place-items: center;
-  opacity: 0; transition: opacity 0.16s, background 0.16s, color 0.16s;
-}
-.note:hover .note-copy, .note:focus-within .note-copy, .note-copy.copied { opacity: 1; }
-.note-copy:hover { background: #eef3f7; color: var(--accent-2); }
-/* 编辑：和复制并列，一步可达，不必先进三点菜单 */
-.note-pencil {
-  position: absolute; right: 38px; bottom: 6px;
-  border: 0; background: transparent; color: var(--ink-3);
-  width: 28px; height: 24px; border-radius: 7px; display: grid; place-items: center;
-  opacity: 0; transition: opacity 0.16s, background 0.16s, color 0.16s;
-}
-.note:hover .note-pencil, .note:focus-within .note-pencil { opacity: 1; }
-.note-pencil:hover { background: #eef3f7; color: var(--accent-2); }
-.note-copy.copied { color: var(--accent); }
-.note-copy-ok { font-size: 14px; font-weight: 700; line-height: 1; }
-
+/* 触屏没有 hover：三点直接用满不透明 */
 @media (hover: none) {
-  .note-menu-btn, .note-copy, .note-pencil { opacity: 1; transform: none; }
+  .note-menu-btn { opacity: 1; }
 }
 
 .note-imgs { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 10px; }
