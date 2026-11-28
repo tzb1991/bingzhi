@@ -1,0 +1,56 @@
+#!/bin/bash
+# 双击启动「冰知」。这个 App 会一直运行到你从 Dock 退出它为止（退出即停止服务）。
+# 日志：/tmp/bingzhi-app.log，出问题先看它。
+
+set -u
+
+BUNDLE="$(cd "$(dirname "$0")/../../.." && pwd)"
+APP_DIR="$BUNDLE/app"
+PORT="${BINGZHI_PORT:-8787}"
+LOG=/tmp/bingzhi-app.log
+
+log() { echo "[$(date '+%H:%M:%S')] $*" >>"$LOG"; }
+
+alert() {
+  /usr/bin/osascript -e "display dialog \"$1\" buttons {\"好\"} default button 1 with title \"冰知\"" >/dev/null 2>&1
+}
+
+: >"$LOG"
+log "启动：$BUNDLE"
+
+cd "$APP_DIR" || { alert "找不到 app 目录：$APP_DIR"; exit 1; }
+
+# 从 Finder 启动时 PATH 很干净，要把 node 找出来（含 WorkBuddy 自带的 node）
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+NODE="$(command -v node 2>/dev/null || true)"
+if [ -z "$NODE" ]; then
+  NODE="$(ls -1 "$HOME"/.workbuddy/binaries/node/versions/*/bin/node 2>/dev/null | tail -1)"
+fi
+if [ ! -x "$NODE" ]; then
+  alert "没找到 Node.js（需要 v22.5 以上）。装一个再试：https://nodejs.org"
+  exit 1
+fi
+log "node: $NODE（$("$NODE" -v)）"
+
+if [ ! -d node_modules ]; then
+  alert "第一次运行要先装依赖，请在终端里执行一次：cd \"$APP_DIR\" && npm install"
+  exit 1
+fi
+
+# 已经在跑了：直接开页面，别再起一个抢端口
+if /usr/sbin/lsof -ti:"$PORT" >/dev/null 2>&1; then
+  log "端口 $PORT 已经有服务在跑，直接打开页面"
+  open "http://127.0.0.1:$PORT"
+  exit 0
+fi
+
+# 每次启动都重建界面（约 1 秒），避免界面跑成旧的
+log "构建界面…"
+if ! "$NODE" node_modules/vite/bin/vite.js build >>"$LOG" 2>&1; then
+  alert "界面构建失败，日志在 $LOG"
+  exit 1
+fi
+
+open "http://127.0.0.1:$PORT"
+log "启动服务…"
+exec "$NODE" server/index.js >>"$LOG" 2>&1

@@ -8,7 +8,7 @@
 - 目录：代码全部在 `app/`（`server/` 后端、`web/src/` 前端、`observers/` 观察器配置）
 - 安装：`cd app && npm install`
 - 构建：`cd app && npm run build`（产物 `app/web/dist`，被后端静态托管）
-- 运行：`cd app && npm start` → http://127.0.0.1:8787
+- 运行：`cd app && npm start` → http://127.0.0.1:8787；macOS 可双击根目录 `启动冰知.app`（等价于构建 + 起服务 + 开浏览器，退出 App 即停止，日志 `/tmp/bingzhi-app.log`）
 - 开发：`cd app && npm run dev`（后端 8787 + vite 5173 代理 /api）
 - 测试：**暂无自动化测试**。CI 做三件事：后端 `node --check` 全量语法检查、`npm run build`、启动后请求 `/api/bootstrap` 冒烟
 - 命令行导入：`cd app && node server/import-cli.js <flomo 导出包目录>`

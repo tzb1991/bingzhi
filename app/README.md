@@ -4,7 +4,9 @@
 
 ## 怎么跑
 
-**双击项目根目录的 `bingzhi.command`**（macOS）。第一次会自动装依赖、构建前端，然后打开 http://127.0.0.1:8787
+**双击项目根目录的 `启动冰知.app`**（macOS）。它构建界面、起服务、开 http://127.0.0.1:8787，然后一直跑着——从 Dock 退出它即停止。日志在 `/tmp/bingzhi-app.log`。首次需先 `cd app && npm install`。
+
+命令行的等价做法：双击 `bingzhi.command`（或直接在终端 `./bingzhi.command`），行为一样但会留一个终端窗口。
 
 命令行也可以：
 

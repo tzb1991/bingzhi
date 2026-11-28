@@ -32,7 +32,7 @@ npm run build     # 构建前端
 npm start         # 打开 http://127.0.0.1:8787
 ```
 
-macOS 也可以直接双击项目根目录的 `bingzhi.command`，它会自动装依赖、构建、开浏览器。
+macOS 也可以直接双击项目根目录的 **`启动冰知.app`**：它会构建界面、起服务、开浏览器，之后一直跑着（从 Dock 退出它就是停止）。第一次要手动装一次依赖（`cd app && npm install`）。根目录的 `bingzhi.command` 是同一件事的命令行版本，在终端里跑即可——部分机器上 `.command` 的默认打开方式会被编辑器抢走，双击只会打开文件内容。
 
 首次打开后填一个 DeepSeek API Key（在 [platform.deepseek.com](https://platform.deepseek.com) 创建，格式 `sk-` 开头）。Key 只存进本机数据库。
 
