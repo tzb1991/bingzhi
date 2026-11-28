@@ -6,6 +6,7 @@ import path from 'node:path';
 import { PORT, WEB_DIST, IMAGE_DIR, PRODUCT_NAME } from './config.js';
 import { getSetting, counts, purgeOldTrash, seedFromPrototype } from './db.js';
 import { handleApi, HttpError } from './api.js';
+import { backupOnceDaily } from './backup.js';
 
 if (seedFromPrototype()) console.log('已沿用 prototype/config.json 里的 DeepSeek Key');
 
@@ -124,4 +125,7 @@ server.listen(PORT, host, () => {
   }
   console.log(`  库内：${c.notes} 条笔记 / ${c.chars.toLocaleString()} 字 / ${c.reports} 份报告`);
   console.log(`${line}\n按 Ctrl+C 停止\n`);
+
+  // 每天备份一次到 ~/Documents/冰知备份，失败只记一行，不影响使用
+  backupOnceDaily().catch((e) => console.error(`备份失败：${e.message}`));
 });
