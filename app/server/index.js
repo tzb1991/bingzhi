@@ -97,6 +97,17 @@ const host = getSetting('lan_access') === '1' ? '0.0.0.0' : '127.0.0.1';
 const purged = purgeOldTrash();
 if (purged) console.log(`回收站清理：${purged} 条超过 30 天的笔记已彻底删除`);
 
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.log(`\n  端口 ${PORT} 已被占用。`);
+    console.log(`  如果冰知已经在运行，直接打开：http://127.0.0.1:${PORT}`);
+    console.log(`  想换端口启动：BINGZHI_PORT=8788 ./bingzhi.command\n`);
+    process.exit(0);
+  }
+  console.error(e);
+  process.exit(1);
+});
+
 server.listen(PORT, host, () => {
   const c = counts();
   const line = '─'.repeat(46);
