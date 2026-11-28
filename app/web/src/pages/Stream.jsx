@@ -169,6 +169,16 @@ function LinkPicker({ open, exclude = [], onPick, onClose }) {
 
 /* ---------------- 编辑器：新建与就地编辑共用同一套内核 ---------------- */
 
+/** 编辑一篇已有笔记时，把它身上的标签写回正文最前面。
+ *  标签本来就属于正文（写入时被抽出来单独存），编辑时不摆回正文，保存后就会丢 */
+const bodyWithTags = (note) => {
+  if (!note) return '';
+  const tags = (note.tags || []).map((t) => `#${t}`);
+  const body = note.bodyText || '';
+  if (!tags.length) return body;
+  return body ? `${tags.join(' ')}\n${body}` : tags.join(' ');
+};
+
 function NoteEditor({
   tagsFlat,
   note = null,
@@ -177,7 +187,8 @@ function NoteEditor({
   onOpenChain,
 }) {
   const editing = !!note;
-  const [text, setText] = useState(note?.bodyText || '');
+  const baseline = bodyWithTags(note);
+  const [text, setText] = useState(baseline);
   const [images, setImages] = useState([]);       // 新建时才收集新图；编辑不改图片
   const [fontSize, setFontSize] = useState(note?.fontSize || 'md');
   const [aaOpen, setAaOpen] = useState(false);
@@ -197,7 +208,7 @@ function NoteEditor({
   const linkIds = links.map((l) => l.id);
   const origLinkIds = (note?.links || []).map((l) => l.id);
   const dirty = editing && (
-    text !== (note.bodyText || '')
+    text !== baseline
     || fontSize !== (note.fontSize || 'md')
     || linkIds.length !== origLinkIds.length
     || linkIds.some((id) => !origLinkIds.includes(id))
@@ -209,6 +220,13 @@ function NoteEditor({
     const max = window.innerHeight * (ratio || (editing ? 0.62 : 0.45));
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+  };
+
+  /** 程序化改文本：textarea 是非受控的（受控值回写会打断中文输入法的组字），
+   *  所以 DOM 与 state 必须一起改，光标由调用方随后摆 */
+  const writeText = (next) => {
+    if (ref.current) ref.current.value = next;
+    setText(next);
   };
 
   // 挂载：编辑态把光标放到末尾，接着往下写就行
@@ -267,7 +285,7 @@ function NoteEditor({
     setPickerOpen(false);
     if (at != null && text[at] === '@') {
       const next = text.slice(0, at) + text.slice(at + 1);
-      setText(next);
+      writeText(next);
       requestAnimationFrame(() => {
         const el = ref.current;
         if (!el) return;
@@ -283,7 +301,7 @@ function NoteEditor({
   const applyTag = (path) => {
     if (!pop) return;
     const next = text.slice(0, pop.start) + `#${path} ` + text.slice(pop.end);
-    setText(next);
+    writeText(next);
     setPop(null);
     requestAnimationFrame(() => {
       const pos = pop.start + path.length + 2;
@@ -297,10 +315,11 @@ function NoteEditor({
   const insertAtCaret = (raw) => {
     const el = ref.current;
     if (!el) return;
-    const s = el.selectionStart ?? text.length;
+    const cur = el.value;
+    const s = el.selectionStart ?? cur.length;
     const e = el.selectionEnd ?? s;
-    const next = text.slice(0, s) + raw + text.slice(e);
-    setText(next);
+    const next = cur.slice(0, s) + raw + cur.slice(e);
+    writeText(next);
     const pos = s + raw.length;
     requestAnimationFrame(() => {
       el.focus();
@@ -323,15 +342,16 @@ function NoteEditor({
   const toggleList = (kind) => {
     const el = ref.current;
     if (!el) return;
+    const cur = el.value;
     const s = el.selectionStart ?? 0;
     const e = el.selectionEnd ?? s;
-    const start = text.lastIndexOf('\n', s - 1) + 1;
-    const nl = text.indexOf('\n', e);
-    const end = nl === -1 ? text.length : nl;
-    const lines = text.slice(start, end).split('\n');
+    const start = cur.lastIndexOf('\n', s - 1) + 1;
+    const nl = cur.indexOf('\n', e);
+    const end = nl === -1 ? cur.length : nl;
+    const lines = cur.slice(start, end).split('\n');
     const out = applyListBlock(lines, kind).lines.join('\n');
-    const next = text.slice(0, start) + out + text.slice(end);
-    setText(next);
+    const next = cur.slice(0, start) + out + cur.slice(end);
+    writeText(next);
     requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(start + out.length, start + out.length);
@@ -373,17 +393,18 @@ function NoteEditor({
       const el = ref.current;
       const s = el?.selectionStart ?? -1;
       if (s >= 0) {
-        const lineStart = text.lastIndexOf('\n', s - 1) + 1;
-        const p = splitLine(text.slice(lineStart, s));
+        const cur = el.value;
+        const lineStart = cur.lastIndexOf('\n', s - 1) + 1;
+        const p = splitLine(cur.slice(lineStart, s));
         if (p.mark) {
           e.preventDefault();
           const quit = !p.body.trim();
           const ins = quit ? '' : `\n${nextMarkOf(p.mark)} `;
           const next = quit
-            ? text.slice(0, lineStart) + p.lead + text.slice(s)
-            : text.slice(0, s) + ins + text.slice(s);
+            ? cur.slice(0, lineStart) + p.lead + cur.slice(s)
+            : cur.slice(0, s) + ins + cur.slice(s);
           const pos = quit ? lineStart + p.lead.length : s + ins.length;
-          setText(next);
+          writeText(next);
           const el2 = el;
           requestAnimationFrame(() => {
             el2.focus();
@@ -414,7 +435,11 @@ function NoteEditor({
       if (!editing) {
         setText(''); setImages([]); setLinks([]); setPop(null); setAaOpen(false); setFontSize('md');
         if (ghostRef.current) ghostRef.current.style.transform = '';
-        if (ref.current) { ref.current.style.height = 'auto'; ref.current.focus(); }
+        if (ref.current) {
+          ref.current.value = '';
+          ref.current.style.height = 'auto';
+          ref.current.focus();
+        }
       }
     } catch (e) {
       toast(e.message, 'err');
@@ -444,9 +469,10 @@ function NoteEditor({
             {text.endsWith('\n') ? '\u200b' : null}
           </div>
         )}
+        {/* 非受控：中文输入法组字时由浏览器掌控 DOM，React 只跟着读，不回写 value */}
         <textarea
           ref={ref}
-          value={text}
+          defaultValue={text}
           onChange={onChange}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
@@ -690,7 +716,6 @@ function NoteCard({
       <div className="note note-edit" data-note-id={note.id}>
         <div className="note-meta">
           <span className="note-time">{fmtDateTime(note.createdAt)}</span>
-          {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
         </div>
         <NoteEditor
           note={note}
