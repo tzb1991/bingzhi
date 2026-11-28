@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Routes, Route, NavLink, useLocation, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import { api } from './api.js';
 import { ToastHost } from './ui.jsx';
@@ -52,10 +52,35 @@ function Sidebar() {
   const loc = useLocation();
   const [params] = useSearchParams();
   const [tree, setTree] = useState([]);
+  const scrollRef = useRef(null);
+  const innerRef = useRef(null);
+  const [edges, setEdges] = useState({ top: false, bottom: false });
 
   useEffect(() => {
     api.tags().then((d) => setTree(d.tree)).catch(() => {});
   }, [boot?.counts?.notes]);
+
+  /** 记下菜单上下是否还有被挡住的内容，用来显示边缘渐隐 */
+  const measure = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const top = el.scrollTop > 2;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    setEdges((e) => (e.top === top && e.bottom === bottom ? e : { top, bottom }));
+  }, []);
+
+  useEffect(() => {
+    measure();
+    const el = scrollRef.current;
+    const inner = innerRef.current;
+    if (!el) return;
+    // 展开/收起标签、下拉列表长度变化，都会改变可滚范围
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (inner) ro.observe(inner);
+    window.addEventListener('resize', measure);
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
+  }, [measure, tree]);
 
   const currentTag = loc.pathname === '/' ? (params.get('tag') || '') : null;
   const untagged = loc.pathname === '/' && params.get('untagged') === '1';
@@ -70,42 +95,48 @@ function Sidebar() {
         <div className="brand-sub">v1</div>
       </div>
 
-      <div className="side-scroll">
-        <NavLink to="/" end className={({ isActive }) => `side-item ${isActive && !params.get('tag') && !untagged ? 'active' : ''}`}>
-          <span>全部笔记</span>
-          <span className="cnt">{boot?.counts?.notes ?? ''}</span>
-        </NavLink>
-        <NavLink to="/?untagged=1" className={`side-item ${untagged ? 'active' : ''}`}>
-          <span style={{ color: '#8ea6bb' }}>未分类</span>
-          <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
-        </NavLink>
+      <div className="side-wrap">
+        <div className="side-scroll" ref={scrollRef} onScroll={measure}>
+          <div className="side-inner" ref={innerRef}>
+            <NavLink to="/" end className={({ isActive }) => `side-item ${isActive && !params.get('tag') && !untagged ? 'active' : ''}`}>
+              <span>全部笔记</span>
+              <span className="cnt">{boot?.counts?.notes ?? ''}</span>
+            </NavLink>
+            <NavLink to="/?untagged=1" className={`side-item ${untagged ? 'active' : ''}`}>
+              <span style={{ color: '#8ea6bb' }}>未分类</span>
+              <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
+            </NavLink>
 
-        <div className="side-label">标签</div>
-        {tree.map((n) => (
-          <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
-        ))}
-        {!tree.length && <div className="tag-row" style={{ color: '#5d7688', cursor: 'default' }}>还没有标签</div>}
+            <div className="side-label">标签</div>
+            {tree.map((n) => (
+              <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
+            ))}
+            {!tree.length && <div className="tag-row" style={{ color: '#5d7688', cursor: 'default' }}>还没有标签</div>}
 
-        <div className="side-label">分析</div>
-        <NavLink to="/observe" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-          <span>观察台</span>
-        </NavLink>
-        <NavLink to="/reports" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-          <span>报告</span>
-          <span className="cnt">{boot?.counts?.reports ?? ''}</span>
-        </NavLink>
+            <div className="side-label">分析</div>
+            <NavLink to="/observe" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>观察台</span>
+            </NavLink>
+            <NavLink to="/reports" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>报告</span>
+              <span className="cnt">{boot?.counts?.reports ?? ''}</span>
+            </NavLink>
 
-        <div className="side-label">数据</div>
-        <NavLink to="/import" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-          <span>导入</span>
-        </NavLink>
-        <NavLink to="/trash" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-          <span>回收站</span>
-          <span className="cnt">{boot?.counts?.trash || ''}</span>
-        </NavLink>
-        <NavLink to="/settings" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-          <span>设置</span>
-        </NavLink>
+            <div className="side-label">数据</div>
+            <NavLink to="/import" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>导入</span>
+            </NavLink>
+            <NavLink to="/trash" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>回收站</span>
+              <span className="cnt">{boot?.counts?.trash || ''}</span>
+            </NavLink>
+            <NavLink to="/settings" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>设置</span>
+            </NavLink>
+          </div>
+        </div>
+        <div className={`side-fade side-fade-top ${edges.top ? 'on' : ''}`} />
+        <div className={`side-fade side-fade-bottom ${edges.bottom ? 'on' : ''}`} />
       </div>
     </nav>
   );

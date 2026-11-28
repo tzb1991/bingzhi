@@ -46,13 +46,13 @@ input, textarea, select { font: inherit; color: inherit; }
   color: #c8d6e2;
   display: flex;
   flex-direction: column;
-  padding: 18px 0 10px;
+  padding: clamp(10px, 2.1vh, 18px) 0 10px;
   overflow: hidden;
 }
 
 .brand {
   display: flex; align-items: center; gap: 9px;
-  padding: 0 20px 18px;
+  padding: 0 20px clamp(10px, 2.2vh, 18px);
 }
 .brand-mark {
   width: 26px; height: 26px; border-radius: 8px;
@@ -63,13 +63,36 @@ input, textarea, select { font: inherit; color: inherit; }
 .brand-name { color: #fff; font-weight: 650; letter-spacing: 0.02em; font-size: 16px; }
 .brand-sub { font-size: 11px; color: #6f8899; margin-left: auto; }
 
-.side-scroll { overflow-y: auto; flex: 1; padding-bottom: 8px; }
-.side-scroll::-webkit-scrollbar { width: 6px; }
-.side-scroll::-webkit-scrollbar-thumb { background: #23405a; border-radius: 3px; }
+/* 导航随窗口高度自动收紧：屏幕矮的时候行距变小，尽量让整个菜单一屏装下，
+   不必为了点到最下面那项而把上面的滚出去；屏幕高时恢复原来的留白 */
+.side-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.side-scroll {
+  flex: 1; min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
+  /* 留出滚动条的位置，出现/消失时行文字不会横向跳一下 */
+  scrollbar-gutter: stable;
+}
+/* 深色底上 6px 的暗色细条几乎看不见，改成带槽的浅色条，随时能看出「还有内容」 */
+.side-scroll::-webkit-scrollbar { width: 9px; }
+.side-scroll::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.07); border-radius: 5px; }
+.side-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.34); border-radius: 5px; }
+.side-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.55); }
+
+/* 上下边缘的渐隐：滚到中间时上下都有内容，一眼看得出菜单被切断了，不是「不见了」 */
+.side-fade {
+  position: absolute; left: 0; right: 9px; height: 26px;
+  pointer-events: none; opacity: 0; transition: opacity 0.16s; z-index: 2;
+}
+.side-fade-top { top: 0; background: linear-gradient(var(--navy), rgba(14, 36, 56, 0)); }
+.side-fade-bottom { bottom: 0; background: linear-gradient(rgba(14, 36, 56, 0), var(--navy)); }
+.side-fade.on { opacity: 1; }
 
 .side-item {
   display: flex; align-items: center; gap: 9px;
-  padding: 7px 20px; font-size: 14px; cursor: pointer;
+  padding: clamp(3px, 0.8vh, 7px) 20px;
+  font-size: 14px; line-height: clamp(17px, 2.7vh, 22px); cursor: pointer;
   border-left: 2px solid transparent; color: #c8d6e2;
   white-space: nowrap;
 }
@@ -79,11 +102,16 @@ input, textarea, select { font: inherit; color: inherit; }
 .side-item.active .cnt { color: #7fe3d2; }
 
 .side-label {
-  padding: 16px 20px 6px; font-size: 11px; letter-spacing: 0.08em;
+  padding: clamp(6px, 1.5vh, 16px) 20px clamp(3px, 0.7vh, 6px);
+  font-size: 11px; line-height: 1.35; letter-spacing: 0.08em;
   color: #5d7688; text-transform: uppercase;
 }
 
-.tag-row { display: flex; align-items: center; padding: 5px 20px; font-size: 13.5px; cursor: pointer; color: #b9cadb; gap: 5px; }
+.tag-row {
+  display: flex; align-items: center; padding: clamp(2px, 0.6vh, 5px) 20px;
+  font-size: 13.5px; line-height: clamp(15px, 2.5vh, 20px);
+  cursor: pointer; color: #b9cadb; gap: 5px;
+}
 .tag-row:hover { background: rgba(255, 255, 255, 0.045); color: #fff; }
 .tag-row.active { color: #fff; background: rgba(0, 168, 143, 0.14); }
 .tag-row .hash { color: #4f6c81; }
