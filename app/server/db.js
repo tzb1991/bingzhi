@@ -56,6 +56,16 @@ CREATE TABLE IF NOT EXISTS note_translations (
   PRIMARY KEY (note_id, style)
 );
 
+/* 笔记之间的关联：一条边 = 「这篇提到了那篇」。只存边，不写进正文，
+   这样正文始终干净（搜索、导出、喂给模型都不带内部 id） */
+CREATE TABLE IF NOT EXISTS note_links (
+  from_id    TEXT NOT NULL,
+  to_id      TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (from_id, to_id)
+);
+CREATE INDEX IF NOT EXISTS idx_links_to ON note_links(to_id);
+
 CREATE TABLE IF NOT EXISTS import_batches (
   id          TEXT PRIMARY KEY,
   source      TEXT NOT NULL,
@@ -292,6 +302,7 @@ export function hardDeleteNote(id) {
   db.prepare('DELETE FROM note_tags WHERE note_id=?').run(id);
   db.prepare('DELETE FROM note_images WHERE note_id=?').run(id);
   db.prepare('DELETE FROM note_translations WHERE note_id=?').run(id);
+  db.prepare('DELETE FROM note_links WHERE from_id=? OR to_id=?').run(id, id);
   db.prepare('DELETE FROM notes WHERE id=?').run(id);
   fs.rmSync(path.join(IMAGE_DIR, id), { recursive: true, force: true });
 }

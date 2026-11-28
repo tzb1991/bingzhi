@@ -33,6 +33,8 @@ export const api = {
   updateNote: (id, body) => req(`/notes/${id}`, { method: 'PATCH', body }),
   deleteNote: (id) => req(`/notes/${id}`, { method: 'DELETE' }),
   translate: (id, styles) => req(`/notes/${id}/translate`, { method: 'POST', body: { styles } }),
+  linkNote: (from, to) => req(`/notes/${from}/links`, { method: 'POST', body: { to } }),
+  unlinkNote: (from, to) => req(`/notes/${from}/links/${to}`, { method: 'DELETE' }),
   uploadImage: (data) => req('/images', { method: 'POST', body: { data } }),
 
   trash: () => req('/trash'),

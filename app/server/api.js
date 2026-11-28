@@ -32,6 +32,22 @@ const json = (res, data, status = 200) => {
   res.end(body);
 };
 
+const excerptOf = (body, n = 40) => String(body || '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+/** 出链 / 入链。被删（软删）的笔记不出现，恢复后自动回来 */
+function linkLists(noteId) {
+  const pick = (r) => ({ id: r.id, createdAt: r.created_at, excerpt: excerptOf(r.body_text) });
+  const links = db.prepare(`SELECT n.id, n.created_at, n.body_text FROM note_links l
+    JOIN notes n ON n.id = l.to_id
+    WHERE l.from_id=? AND n.deleted_at IS NULL
+    ORDER BY n.created_at DESC`).all(noteId).map(pick);
+  const backlinks = db.prepare(`SELECT n.id, n.created_at, n.body_text FROM note_links l
+    JOIN notes n ON n.id = l.from_id
+    WHERE l.to_id=? AND n.deleted_at IS NULL
+    ORDER BY n.created_at DESC`).all(noteId).map(pick);
+  return { links, backlinks };
+}
+
 function noteOut(row, extra = {}) {
   const tags = db.prepare('SELECT tag_path FROM note_tags WHERE note_id=? ORDER BY tag_path').all(row.id).map((t) => t.tag_path);
   const images = db.prepare('SELECT stored, missing FROM note_images WHERE note_id=?').all(row.id)
@@ -52,6 +68,7 @@ function noteOut(row, extra = {}) {
     deletedAt: row.deleted_at,
     link: row.link_json ? JSON.parse(row.link_json) : null,
     translations,
+    ...linkLists(row.id),
     ...extra,
   };
 }
@@ -128,6 +145,13 @@ function createNote(payload) {
     VALUES(?,?,?,?,?,?,?,?,?,?)`)
     .run(id, externalId, created, day, bodyText, bodyHtml, [...bodyText].length, images.length ? 1 : 0, fontOf(payload.fontSize), ts);
   for (const t of tags) db.prepare('INSERT OR IGNORE INTO note_tags(note_id,tag_path) VALUES(?,?)').run(id, t);
+
+  // 写作时顺手挂上的关联（前端传的是已有笔记的 id）
+  for (const to of (Array.isArray(payload.links) ? payload.links : []).filter(Boolean).slice(0, 30)) {
+    if (to === id) continue;
+    if (!db.prepare('SELECT 1 FROM notes WHERE id=? AND deleted_at IS NULL').get(to)) continue;
+    db.prepare('INSERT OR IGNORE INTO note_links(from_id,to_id,created_at) VALUES(?,?,?)').run(id, to, ts);
+  }
 
   if (images.length) {
     const dir = path.join(IMAGE_DIR, id);
@@ -299,6 +323,27 @@ export async function handleApi(req, res, url) {
       db.prepare('UPDATE notes SET deleted_at=? WHERE id=?').run(now(), id);
       return json(res, { ok: true });
     }
+  }
+
+  /* --- 关联：一篇笔记指向另一篇。只存边，不改正文 --- */
+  mm = m(/^\/notes\/([\w-]+)\/links$/);
+  if (mm && method === 'POST') {
+    const from = mm[1];
+    const { to } = await readJson(req);
+    const src = db.prepare('SELECT id FROM notes WHERE id=? AND deleted_at IS NULL').get(from);
+    const dst = db.prepare('SELECT id FROM notes WHERE id=? AND deleted_at IS NULL').get(to);
+    if (!src) throw new HttpError(404, '笔记不存在');
+    if (!dst) throw new HttpError(404, '要关联的笔记不存在');
+    if (from === to) throw new HttpError(400, '不能关联自己');
+    db.prepare('INSERT OR IGNORE INTO note_links(from_id,to_id,created_at) VALUES(?,?,?)').run(from, to, now());
+    return json(res, noteOut(db.prepare('SELECT * FROM notes WHERE id=?').get(from)));
+  }
+  mm = m(/^\/notes\/([\w-]+)\/links\/([\w-]+)$/);
+  if (mm && method === 'DELETE') {
+    db.prepare('DELETE FROM note_links WHERE from_id=? AND to_id=?').run(mm[1], mm[2]);
+    const row = db.prepare('SELECT * FROM notes WHERE id=?').get(mm[1]);
+    if (!row) throw new HttpError(404, '笔记不存在');
+    return json(res, noteOut(row));
   }
 
   mm = m(/^\/notes\/([\w-]+)\/translate$/);
@@ -593,7 +638,14 @@ export async function handleApi(req, res, url) {
       const day = r.created_at.slice(0, 10);
       if (day !== lastDay) { out.push('', `## ${day}`, ''); lastDay = day; }
       const tags = db.prepare('SELECT tag_path FROM note_tags WHERE note_id=?').all(r.id).map((t) => '#' + t.tag_path).join(' ');
-      out.push(`### ${r.created_at.slice(11, 16)}`, '', r.body_text || '（仅图片）', '', tags, '', '---', '');
+      out.push(`### ${r.created_at.slice(11, 16)}`, '', r.body_text || '（仅图片）', '', tags, '');
+      // 关联只存边不在正文里，导出时补一行，免得导完就丢了
+      const outs = db.prepare(`SELECT n.created_at, n.body_text FROM note_links l JOIN notes n ON n.id=l.to_id
+        WHERE l.from_id=? AND n.deleted_at IS NULL ORDER BY n.created_at`).all(r.id);
+      if (outs.length) {
+        out.push(`> 关联：${outs.map((x) => `${x.created_at.slice(0, 16)} ${excerptOf(x.body_text, 24)}`).join('；')}`, '');
+      }
+      out.push('---', '');
     }
     res.writeHead(200, {
       'Content-Type': 'text/markdown; charset=utf-8',

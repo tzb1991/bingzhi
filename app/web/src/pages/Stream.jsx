@@ -53,6 +53,89 @@ const LIST_HINT = {
   ol: `有序列表：${OL_MARKS.join(' → ')} → 取消`,
 };
 
+/* ---------------- 关联笔记 ---------------- */
+
+const excerptOf = (n, len = 46) => {
+  const raw = n && n.excerpt !== undefined ? n.excerpt : n?.bodyText;
+  return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, len) || '（仅图片）';
+};
+const shortTime = (s) => (s ? `${s.slice(5, 10)} ${s.slice(11, 16)}` : '');
+
+const IconLink = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+    <circle cx="7.4" cy="12" r="3.1" />
+    <circle cx="16.6" cy="12" r="3.1" />
+    <path d="M10.5 12h3" />
+  </svg>
+);
+
+/** 选一篇已有笔记来关联：留空看最近的，打字就是全文搜索 */
+function LinkPicker({ open, exclude = [], onPick, onClose }) {
+  const [q, setQ] = useState('');
+  const [items, setItems] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setQ('');
+    const t = setTimeout(() => inputRef.current?.focus(), 80);
+    return () => clearTimeout(t);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    setBusy(true);
+    const t = setTimeout(async () => {
+      try {
+        const r = await api.notes({ q, limit: 20 });
+        if (alive) setItems(r.items.filter((n) => !exclude.includes(n.id)));
+      } catch { if (alive) setItems([]); } finally { if (alive) setBusy(false); }
+    }, q ? 200 : 0);
+    return () => { alive = false; clearTimeout(t); };
+    // exclude 变化不必重查，交给调用方在打开时决定
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, open]);
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter' && items.length) { e.preventDefault(); onPick(items[0]); }
+    if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      layerClass="link-picker"
+      head={<h3 className="confirm-title">关联一篇笔记</h3>}
+    >
+      <input
+        ref={inputRef}
+        className="input"
+        placeholder="打几个字搜正文，留空看最近写的"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <div className="link-list">
+        {items.map((n) => (
+          <button key={n.id} className="link-item" onClick={() => onPick(n)}>
+            <span className="link-item-time">{shortTime(n.createdAt)}</span>
+            <span className="link-item-text">{excerptOf(n, 60)}</span>
+          </button>
+        ))}
+        {!items.length && (
+          <div className="small muted" style={{ padding: '10px 4px' }}>
+            {busy ? '查找中…' : (q ? '没搜到笔记' : '还没有可关联的笔记')}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 function Composer({ onCreated, tagsFlat }) {
   const [text, setText] = useState('');
   const [images, setImages] = useState([]);
@@ -62,6 +145,9 @@ function Composer({ onCreated, tagsFlat }) {
   const [pop, setPop] = useState(null); // {query, index}
   // 组字期间也照常分色；只有输入法把预编辑字留在 DOM、没进 state 时才退成普通显示（否则会看着像丢字）
   const [imeLag, setImeLag] = useState(false);
+  const [links, setLinks] = useState([]);      // 待提交的关联 [{id,createdAt,excerpt}]
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const atRef = useRef(null);                  // 唤起选择器时那个 @ 的位置
   const ref = useRef(null);
   const ghostRef = useRef(null);
   const fileRef = useRef(null);
@@ -100,9 +186,37 @@ function Composer({ onCreated, tagsFlat }) {
   };
 
   const onChange = (e) => {
-    setText(e.target.value);
+    const val = e.target.value;
+    const caret = e.target.selectionStart ?? val.length;
+    setText(val);
     autoGrow();
-    syncPopup(e.target.value, e.target.selectionStart);
+    syncPopup(val, caret);
+    // 打出 @ 就唤起关联选择器；@ 先留在正文里，取消的话它就是个普通的 @
+    if (val.length > text.length && val[caret - 1] === '@' && (caret === 1 || /\s/.test(val[caret - 2]))) {
+      atRef.current = caret - 1;
+      setPickerOpen(true);
+    }
+  };
+
+  /** 选中一篇笔记：变成输入框下方的一枚关联，同时把刚才那个 @ 收掉，正文保持干净 */
+  const pickLink = (n) => {
+    setLinks((l) => (l.some((x) => x.id === n.id) ? l : [...l, { id: n.id, createdAt: n.createdAt, excerpt: excerptOf(n) }]));
+    const at = atRef.current;
+    atRef.current = null;
+    setPickerOpen(false);
+    if (at != null && text[at] === '@') {
+      const next = text.slice(0, at) + text.slice(at + 1);
+      setText(next);
+      requestAnimationFrame(() => {
+        const el = ref.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(at, at);
+        autoGrow();
+      });
+    } else {
+      ref.current?.focus();
+    }
   };
 
   const applyTag = (path) => {
@@ -234,8 +348,8 @@ function Composer({ onCreated, tagsFlat }) {
     if (!text.trim() && !images.length) return;
     setBusy(true);
     try {
-      const note = await api.createNote({ body: text, images: images.map((i) => i.token), fontSize });
-      setText(''); setImages([]); setPop(null); setAaOpen(false); setFontSize('md');
+      const note = await api.createNote({ body: text, images: images.map((i) => i.token), fontSize, links: links.map((l) => l.id) });
+      setText(''); setImages([]); setLinks([]); setPop(null); setAaOpen(false); setFontSize('md');
       if (ghostRef.current) ghostRef.current.style.transform = '';
       if (ref.current) { ref.current.style.height = 'auto'; ref.current.focus(); }
       onCreated(note);
@@ -292,10 +406,29 @@ function Composer({ onCreated, tagsFlat }) {
           ))}
         </div>
       )}
+      {links.length > 0 && (
+        <div className="composer-links">
+          {links.map((l) => (
+            <span className="link-chip" key={l.id}>
+              <span className="link-chip-time">{shortTime(l.createdAt)}</span>
+              <span className="link-chip-text">{l.excerpt}</span>
+              <b onClick={() => setLinks((x) => x.filter((i) => i.id !== l.id))} title="取消关联">×</b>
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="composer-bar">
         <div className="composer-tools">
           <button className="tool-btn" title="标签" aria-label="插入标签" onClick={insertTagMark}>#</button>
+          <button
+            className="tool-btn"
+            title="关联另一篇笔记（也可直接打 @）"
+            aria-label="关联笔记"
+            onClick={() => { atRef.current = null; setPickerOpen(true); }}
+          >
+            <IconLink />
+          </button>
           <button className="tool-btn" title="图片" aria-label="插入图片" onClick={() => fileRef.current?.click()}>
             <IconImage />
           </button>
@@ -340,6 +473,13 @@ function Composer({ onCreated, tagsFlat }) {
 
       <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={pickFiles} />
 
+      <LinkPicker
+        open={pickerOpen}
+        exclude={links.map((l) => l.id)}
+        onPick={pickLink}
+        onClose={() => { atRef.current = null; setPickerOpen(false); ref.current?.focus(); }}
+      />
+
       {pop && options.length > 0 && (
         <div className="tag-pop" style={{ top: '100%', left: 12, marginTop: 4 }}>
           {options.map((o, i) => (
@@ -378,7 +518,7 @@ function copyTextOf(note) {
   return parts.filter(Boolean).join('\n\n');
 }
 
-function NoteCard({ note, onEdit, onDelete }) {
+function NoteCard({ note, onEdit, onDelete, onOpen }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [needsClamp, setNeedsClamp] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -474,6 +614,24 @@ function NoteCard({ note, onEdit, onDelete }) {
         </div>
       )}
 
+      {(note.links?.length > 0 || note.backlinks?.length > 0) && (
+        <div className="note-links">
+          <span className="note-links-label">关联</span>
+          {(note.links || []).slice(0, 4).map((l) => (
+            <button key={l.id} className="link-chip" onClick={() => onOpen(l.id)} title={l.excerpt}>
+              <span className="link-chip-time">{shortTime(l.createdAt)}</span>
+              <span className="link-chip-text">{l.excerpt}</span>
+            </button>
+          ))}
+          {note.links?.length > 4 && <span className="chip">另有 {note.links.length - 4} 篇</span>}
+          {note.backlinks?.length > 0 && (
+            <button className="note-backlink" onClick={() => onEdit(note)} title="谁提到了这篇">
+              ↖ 被 {note.backlinks.length} 篇提到
+            </button>
+          )}
+        </div>
+      )}
+
       <button className={`note-copy ${copied ? 'copied' : ''}`} onClick={copy} title="复制这篇笔记" aria-label="复制这篇笔记">
         {copied ? <span className="note-copy-ok">✓</span> : <CopyIcon />}
       </button>
@@ -482,7 +640,7 @@ function NoteCard({ note, onEdit, onDelete }) {
 }
 
 /* ---------------- 编辑弹窗（居中，不铺满屏，内容超了在弹窗内滚动） ---------------- */
-function NoteModal({ note, onClose, onSaved, onRequestDelete }) {
+function NoteModal({ note, onClose, onSaved, onRequestDelete, onPatched, onOpenNote }) {
   const [body, setBody] = useState(note.bodyText);
   const [saving, setSaving] = useState(false);
   const [view, setView] = useState('zh');
@@ -492,9 +650,38 @@ function NoteModal({ note, onClose, onSaved, onRequestDelete }) {
   const [stale, setStale] = useState(false);
   const [askDiscard, setAskDiscard] = useState(false);
   const [font, setFont] = useState(note.fontSize || 'md');
+  const [links, setLinks] = useState(note.links || []);
+  const [backlinks, setBacklinks] = useState(note.backlinks || []);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const taRef = useRef(null);
   const toast = useToast();
   const dirty = body !== note.bodyText || font !== (note.fontSize || 'md');
+
+  const addLink = async (n) => {
+    setPickerOpen(false);
+    try {
+      const r = await api.linkNote(note.id, n.id);
+      setLinks(r.links);
+      setBacklinks(r.backlinks);
+      onPatched?.(r);
+      toast('已关联');
+    } catch (e) { toast(e.message, 'err'); }
+  };
+
+  const removeLink = async (id) => {
+    try {
+      const r = await api.unlinkNote(note.id, id);
+      setLinks(r.links);
+      setBacklinks(r.backlinks);
+      onPatched?.(r);
+    } catch (e) { toast(e.message, 'err'); }
+  };
+
+  /** 沿着关联跳过去看源头；正文没存就先拦住，别把改动弄丢 */
+  const goTo = (id) => {
+    if (dirty) { toast('正文还没保存，先保存再跳过去', 'err'); return; }
+    onOpenNote?.(id);
+  };
 
   // 正文跟着内容长高，屏幕装不下的部分交给弹窗自己纵向滚动
   const grow = useCallback(() => {
@@ -531,6 +718,7 @@ function NoteModal({ note, onClose, onSaved, onRequestDelete }) {
   };
 
   const requestClose = () => {
+    if (pickerOpen) { setPickerOpen(false); return; }
     if (dirty && !saving) { setAskDiscard(true); return; }
     onClose();
   };
@@ -607,6 +795,44 @@ function NoteModal({ note, onClose, onSaved, onRequestDelete }) {
                 {note.images.map((im, i) => im.url ? <img key={i} src={im.url} alt="" /> : null)}
               </div>
             )}
+
+            <div className="modal-links">
+              <div className="modal-links-head">
+                <span>关联的笔记</span>
+                <button className="btn-ghost btn btn-sm" onClick={() => setPickerOpen(true)}>＋ 关联一篇</button>
+              </div>
+              {links.length === 0 && (
+                <div className="small muted">还没有关联。写作时直接打一个 @ 就能加。</div>
+              )}
+              {links.length > 0 && (
+                <div className="link-row">
+                  {links.map((l) => (
+                    <span className="link-chip" key={l.id}>
+                      <button className="link-chip-main" onClick={() => goTo(l.id)} title={l.excerpt}>
+                        <span className="link-chip-time">{shortTime(l.createdAt)}</span>
+                        <span className="link-chip-text">{l.excerpt}</span>
+                      </button>
+                      <b onClick={() => removeLink(l.id)} title="取消关联">×</b>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {backlinks.length > 0 && (
+                <>
+                  <div className="small muted" style={{ margin: '14px 0 6px' }}>
+                    被这 {backlinks.length} 篇提到（点开看是哪一条的思路延伸过来的）
+                  </div>
+                  <div className="link-row">
+                    {backlinks.map((l) => (
+                      <button key={l.id} className="link-chip" onClick={() => goTo(l.id)} title={l.excerpt}>
+                        <span className="link-chip-time">{shortTime(l.createdAt)}</span>
+                        <span className="link-chip-text">{l.excerpt}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           </>
         ) : (
           <>
@@ -621,6 +847,13 @@ function NoteModal({ note, onClose, onSaved, onRequestDelete }) {
           </>
         )}
       </Modal>
+
+      <LinkPicker
+        open={pickerOpen}
+        exclude={[note.id, ...links.map((l) => l.id)]}
+        onPick={addLink}
+        onClose={() => setPickerOpen(false)}
+      />
 
       <ConfirmDialog
         open={askDiscard}
@@ -690,6 +923,13 @@ export default function Stream() {
     api.tags().then((d) => setTagsFlat(d.flat)).catch(() => {});
   };
 
+  /** 顺着一枚关联跳到那篇笔记：列表里已加载的直接用，没加载的补一次 */
+  const openNoteById = async (id) => {
+    const local = items.find((x) => x.id === id);
+    if (local) { setActive(local); return; }
+    try { setActive(await api.note(id)); } catch (e) { toast(e.message, 'err'); }
+  };
+
   const confirmDelete = async () => {
     if (!deleting || deletingBusy) return;
     setDeletingBusy(true);
@@ -722,7 +962,7 @@ export default function Stream() {
 
       {/* 不按天分组：每条卡片自己带「年月日 时分」，长列表往下滑也不会丢日期 */}
       {items.map((n) => (
-        <NoteCard key={n.id} note={n} onEdit={setActive} onDelete={setDeleting} />
+        <NoteCard key={n.id} note={n} onEdit={setActive} onDelete={setDeleting} onOpen={openNoteById} />
       ))}
 
       <div ref={sentinel} style={{ height: 1 }} />
@@ -739,6 +979,11 @@ export default function Stream() {
             setItems((l) => l.map((x) => (x.id === n.id ? n : x)));
             refresh();
           }}
+          onPatched={(n) => {
+            setActive(n);
+            setItems((l) => l.map((x) => (x.id === n.id ? n : x)));
+          }}
+          onOpenNote={openNoteById}
         />
       )}
 
