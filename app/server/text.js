@@ -72,14 +72,14 @@ export function normalizeUserBody(raw) {
   return { tags: tags.map((t) => t.path), bodyText: body, bodyHtml: blocksToHtml(body) };
 }
 
-const UL_RE = /^\s*[-*]\s+(.*)$/;
-const OL_RE = /^\s*\d+[.)]\s+(.*)$/;
+const UL_RE = /^\s*([-*·•])\s+(.*)$/;
+const OL_RE = /^\s*(\d{1,3}|[a-z])[.)]\s+(.*)$/;
 
-/** 行 → HTML：列表行合并成 ul/ol，空行分段，其余逐行成段（段内换行用 <br>） */
+/** 行 → HTML：列表行合并成 ul/ol（保留用户选的符号），空行分段，其余逐行成段（段内换行用 <br>） */
 export function blocksToHtml(text) {
   const out = [];
   let para = [];
-  let list = null; // { tag:'ul'|'ol', items:string[] }
+  let list = null; // { tag:'ul'|'ol', style:'dash'|'dot'|'1'|'a', items:string[] }
 
   const flushPara = () => {
     if (!para.length) return;
@@ -92,7 +92,8 @@ export function blocksToHtml(text) {
     const items = list.items
       .map((l) => `<li>${escapeHtml(l).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')}</li>`)
       .join('');
-    out.push(`<${list.tag}>${items}</${list.tag}>`);
+    const attr = list.tag === 'ul' ? ` data-marker="${list.style}"` : (list.style === 'a' ? ' type="a"' : '');
+    out.push(`<${list.tag}${attr}>${items}</${list.tag}>`);
     list = null;
   };
 
@@ -101,10 +102,13 @@ export function blocksToHtml(text) {
     const ol = ul ? null : line.match(OL_RE);
     if (ul || ol) {
       const kind = ul ? 'ul' : 'ol';
+      const style = ul
+        ? (ul[1] === '-' || ul[1] === '*' ? 'dash' : 'dot')
+        : (/^\d/.test(ol[1]) ? '1' : 'a');
       flushPara();
-      if (list && list.tag !== kind) flushList();
-      if (!list) list = { tag: kind, items: [] };
-      list.items.push((ul ? ul[1] : ol[1]).trim());
+      if (list && (list.tag !== kind || list.style !== style)) flushList();
+      if (!list) list = { tag: kind, style, items: [] };
+      list.items.push((ul ? ul[2] : ol[2]).trim());
       continue;
     }
     if (!line.trim()) { flushList(); flushPara(); continue; }

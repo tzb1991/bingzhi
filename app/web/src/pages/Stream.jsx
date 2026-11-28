@@ -5,6 +5,9 @@ import {
   SafeHtml, Modal, ConfirmDialog, useToast, fmtDateTime, Spinner, copyToClipboard,
 } from '../ui.jsx';
 import { useApp } from '../App.jsx';
+import {
+  UL_MARKS, OL_MARKS, splitLine, nextMarkOf, applyListBlock, segmentsOf,
+} from '../textmarks.js';
 
 /* ---------------- 输入框 ---------------- */
 
@@ -44,6 +47,12 @@ const IconSend = () => (
   </svg>
 );
 
+/* 列表标记与标签口径都是纯函数，见 ../textmarks.js */
+const LIST_HINT = {
+  ul: `无序列表：${UL_MARKS.join(' → ')} → 取消`,
+  ol: `有序列表：${OL_MARKS.join(' → ')} → 取消`,
+};
+
 function Composer({ onCreated, tagsFlat }) {
   const [text, setText] = useState('');
   const [images, setImages] = useState([]);
@@ -51,7 +60,9 @@ function Composer({ onCreated, tagsFlat }) {
   const [aaOpen, setAaOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pop, setPop] = useState(null); // {query, index}
+  const [composing, setComposing] = useState(false);
   const ref = useRef(null);
+  const ghostRef = useRef(null);
   const fileRef = useRef(null);
   const toast = useToast();
 
@@ -132,7 +143,7 @@ function Composer({ onCreated, tagsFlat }) {
     insertAtCaret(`${needSpace ? ' ' : ''}#`);
   };
 
-  /** 列表：给选中的每一行加/去前缀，再点一次就取消 */
+  /** 列表：标记插在正文前（标签之后），连点循环换符号，第三下取消 */
   const toggleList = (kind) => {
     const el = ref.current;
     if (!el) return;
@@ -142,18 +153,7 @@ function Composer({ onCreated, tagsFlat }) {
     const nl = text.indexOf('\n', e);
     const end = nl === -1 ? text.length : nl;
     const lines = text.slice(start, end).split('\n');
-    const re = kind === 'ul' ? /^\s*[-*]\s+/ : /^\s*\d+[.)]\s+/;
-    const allOn = lines.every((l) => !l.trim() || re.test(l));
-    // 空行上点列表：直接落一个标记，接着就能写
-    const blankBlock = lines.every((l) => !l.trim());
-    const out = blankBlock
-      ? (kind === 'ul' ? '- ' : '1. ')
-      : lines.map((l, i) => {
-        if (!l.trim()) return l;
-        const bare = l.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '');
-        if (allOn) return bare;
-        return kind === 'ul' ? `- ${bare}` : `${i + 1}. ${bare}`;
-      }).join('\n');
+    const out = applyListBlock(lines, kind).lines.join('\n');
     const next = text.slice(0, start) + out + text.slice(end);
     setText(next);
     requestAnimationFrame(() => {
@@ -192,22 +192,21 @@ function Composer({ onCreated, tagsFlat }) {
       }
       if (e.key === 'Escape') { setPop(null); return; }
     }
-    // 列表里回车自动续上标记；空标记回车则退出列表
+    // 列表里回车自动续上标记；空标记回车则退出列表（标签留着）
     if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
       const el = ref.current;
       const s = el?.selectionStart ?? -1;
       if (s >= 0) {
         const lineStart = text.lastIndexOf('\n', s - 1) + 1;
-        const line = text.slice(lineStart, s);
-        const m = line.match(/^([ \t]*)(-\s|\d+[.)]\s)/);
-        if (m) {
+        const p = splitLine(text.slice(lineStart, s));
+        if (p.mark) {
           e.preventDefault();
-          const rest = line.slice(m[0].length);
-          // 空列表项再回车 → 退出列表（把这一行的标记删掉）
-          const next = rest.trim()
-            ? text.slice(0, s) + `\n${m[1]}${m[2].startsWith('-') ? '- ' : `${parseInt(m[2], 10) + 1}. `}` + text.slice(s)
-            : text.slice(0, lineStart) + text.slice(s);
-          const pos = rest.trim() ? s + 1 + m[1].length + m[2].length : lineStart;
+          const quit = !p.body.trim();
+          const ins = quit ? '' : `\n${nextMarkOf(p.mark)} `;
+          const next = quit
+            ? text.slice(0, lineStart) + p.lead + text.slice(s)
+            : text.slice(0, s) + ins + text.slice(s);
+          const pos = quit ? lineStart + p.lead.length : s + ins.length;
           setText(next);
           const el2 = el;
           requestAnimationFrame(() => {
@@ -236,6 +235,7 @@ function Composer({ onCreated, tagsFlat }) {
     try {
       const note = await api.createNote({ body: text, images: images.map((i) => i.token), fontSize });
       setText(''); setImages([]); setPop(null); setAaOpen(false); setFontSize('md');
+      if (ghostRef.current) ghostRef.current.style.transform = '';
       if (ref.current) { ref.current.style.height = 'auto'; ref.current.focus(); }
       onCreated(note);
     } catch (e) {
@@ -246,19 +246,35 @@ function Composer({ onCreated, tagsFlat }) {
   };
 
   const empty = !text.trim() && !images.length;
+  const segments = segmentsOf(text);
 
   return (
     <div className="composer">
       <div className="composer-inner">
+        {!composing && (
+          <div className="composer-ghost" ref={ghostRef} aria-hidden="true" style={{ fontSize: FONT_PX[fontSize] }}>
+            {text ? segments.map((sg, i) => (
+              sg.c ? <span key={i} className={`tk-${sg.c}`}>{sg.t}</span> : <React.Fragment key={i}>{sg.t}</React.Fragment>
+            )) : <span className="ph">现在的想法是…</span>}
+            {text.endsWith('\n') ? '\u200b' : null}
+          </div>
+        )}
         <textarea
           ref={ref}
           value={text}
           onChange={onChange}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
+          onScroll={(e) => {
+            if (ghostRef.current) ghostRef.current.style.transform = `translateY(${-e.target.scrollTop}px)`;
+          }}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
           onBlur={() => setTimeout(() => { setPop(null); setAaOpen(false); }, 160)}
           placeholder="现在的想法是…"
+          spellCheck={false}
           rows={1}
+          className={composing ? 'composing' : ''}
           style={{ fontSize: FONT_PX[fontSize] }}
         />
       </div>
@@ -289,10 +305,10 @@ function Composer({ onCreated, tagsFlat }) {
           >
             Aa
           </button>
-          <button className="tool-btn" title="有序列表" aria-label="有序列表" onClick={() => toggleList('ol')}>
+          <button className="tool-btn" title={LIST_HINT.ol} aria-label="有序列表" onClick={() => toggleList('ol')}>
             <IconListOl />
           </button>
-          <button className="tool-btn" title="无序列表" aria-label="无序列表" onClick={() => toggleList('ul')}>
+          <button className="tool-btn" title={LIST_HINT.ul} aria-label="无序列表" onClick={() => toggleList('ul')}>
             <IconListUl />
           </button>
         </div>
@@ -580,7 +596,7 @@ function NoteModal({ note, onClose, onSaved, onRequestDelete }) {
               style={{ fontSize: FONT_PX[font] }}
             />
             <div className="small muted" style={{ marginTop: 8 }}>
-              标签写在正文里（`#标签` 或 `#父/子`），保存时自动识别；列表用每行开头的 `- ` 或 `1. `。
+              标签写在正文里（`#标签` 或 `#父/子`），保存后自动归到卡片顶部；列表用每行开头的 `- `、`· `、`1. `、`a. `。
             </div>
             {note.images?.length > 0 && (
               <div className="note-imgs" style={{ marginTop: 14 }}>

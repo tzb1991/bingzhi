@@ -1,0 +1,108 @@
+/**
+ * 列表标记与标签的共用口径（纯函数，方便直接跑 node 校验）
+ *
+ *  - `#标签` 是元信息，写的时候上色与正文分开；
+ *  - 列表标记永远落在正文前（标签之后）；
+ *  - 列表按钮连点循环：无序 - → · → 取消；有序 1. → a. → 取消。
+ */
+
+export const UL_MARKS = ['-', '·'];
+export const OL_MARKS = ['1.', 'a.'];
+export const MARK_RE = /^([ \t]*)([-*·•]|\d{1,3}[.)]|[a-z][.)])([ \t]+)/;
+export const LEAD_TAGS_RE = /^((?:#[^\s#]+[ \t]+)+)/;
+
+/** 一行拆成「标记 / 开头标签 / 正文」，标记写在标签前或标签后都认得出来 */
+export function splitLine(line) {
+  let s = String(line || '');
+  let mark = '';
+  let lead = '';
+  for (let guard = 0; guard < 4; guard++) {
+    if (!mark) {
+      const mm = s.match(MARK_RE);
+      if (mm) { mark = mm[2]; s = s.slice(mm[0].length); continue; }
+    }
+    if (!lead) {
+      const ml = s.match(LEAD_TAGS_RE);
+      if (ml) { lead = ml[1]; s = s.slice(ml[1].length); continue; }
+    }
+    break;
+  }
+  return { mark, lead, body: s };
+}
+
+export const kindOfMark = (m) => (!m ? null : /^[-*·•]$/.test(m) ? 'ul' : 'ol');
+export const ulStyle = (m) => (/^\d|[a-z]/i.test(m) ? '·' : (m === '*' || m === '-' ? '-' : '·'));
+export const olStyle = (m) => (/^[a-z]/i.test(m) ? 'a.' : '1.');
+
+export const markOf = (style, i) => {
+  if (style === '1.') return `${i + 1}.`;
+  if (style === 'a.') return `${String.fromCharCode(97 + (i % 26))}.`;
+  return style;
+};
+
+/** 回车续标记：1. → 2.、a. → b.、- 和 · 原样 */
+export const nextMarkOf = (m) => {
+  if (/^[-*·•]$/.test(m)) return m;
+  const delim = m.endsWith(')') ? ')' : '.';
+  const head = m.slice(0, -1);
+  if (/^\d+$/.test(head)) return `${Number(head) + 1}${delim}`;
+  return `${String.fromCharCode(head.toLowerCase().charCodeAt(0) + 1)}${delim}`;
+};
+
+/** 给一段行套/换/去列表标记，返回新的行数组与最终样式（null = 已取消） */
+export function applyListBlock(lines, kind) {
+  const parsed = lines.map(splitLine);
+  const cycle = kind === 'ul' ? UL_MARKS : OL_MARKS;
+  const styleOf = kind === 'ul' ? ulStyle : olStyle;
+
+  if (parsed.every((p) => !p.mark && !p.lead && !p.body.trim())) {
+    return { lines: [`${cycle[0]} `], style: cycle[0] };
+  }
+
+  const filled = parsed.filter((p) => p.mark || p.body.trim());
+  const allKind = filled.length > 0 && filled.every((p) => kindOfMark(p.mark) === kind);
+  let style = cycle[0];
+  if (allKind) {
+    const uniq = [...new Set(filled.map((p) => styleOf(p.mark)))];
+    const cur = uniq.length === 1 ? uniq[0] : cycle[0];
+    const idx = cycle.indexOf(cur);
+    style = idx + 1 < cycle.length ? cycle[idx + 1] : null; // null = 取消
+  }
+
+  let n = 0;
+  const out = parsed.map((p, i) => {
+    if (!p.mark && !p.lead && !p.body.trim()) return lines[i]; // 空行不碰
+    if (!style) return `${p.lead}${p.body}`;
+    const mk = markOf(style, n);
+    n += 1;
+    return `${p.lead}${mk} ${p.body}`;
+  });
+  return { lines: out, style };
+}
+
+/** 高亮层分段：标签 → {c:'tag'}，行首标记 → {c:'mk'}，其余原色 */
+export function segmentsOf(text) {
+  const src = String(text || '');
+  const out = [];
+  let i = 0;
+  let lineStart = true;
+  while (i < src.length) {
+    if (lineStart) {
+      const mm = src.slice(i).match(MARK_RE);
+      if (mm) { out.push({ t: mm[0], c: 'mk' }); i += mm[0].length; lineStart = false; continue; }
+    }
+    const ch = src[i];
+    if (ch === '\n') { out.push({ t: ch, c: '' }); i += 1; lineStart = true; continue; }
+    if (ch === '#' && (lineStart || /\s/.test(src[i - 1]))) {
+      let j = i + 1;
+      while (j < src.length && !/[\s#]/.test(src[j])) j += 1;
+      if (j > i + 1) { out.push({ t: src.slice(i, j), c: 'tag' }); i = j; lineStart = false; continue; }
+    }
+    let j = i + 1;
+    while (j < src.length && src[j] !== '\n' && !(src[j] === '#' && /\s/.test(src[j - 1]))) j += 1;
+    out.push({ t: src.slice(i, j), c: '' });
+    i = j;
+    lineStart = false;
+  }
+  return out;
+}
