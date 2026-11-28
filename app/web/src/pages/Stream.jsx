@@ -518,7 +518,7 @@ function copyTextOf(note) {
   return parts.filter(Boolean).join('\n\n');
 }
 
-function NoteCard({ note, onEdit, onDelete, onOpen }) {
+function NoteCard({ note, onEdit, onDelete, onOpen, onChain }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [needsClamp, setNeedsClamp] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -625,7 +625,7 @@ function NoteCard({ note, onEdit, onDelete, onOpen }) {
           ))}
           {note.links?.length > 4 && <span className="chip">另有 {note.links.length - 4} 篇</span>}
           {note.backlinks?.length > 0 && (
-            <button className="note-backlink" onClick={() => onEdit(note)} title="谁提到了这篇">
+            <button className="note-backlink" onClick={() => onChain(note)} title="顺着引用链往上看">
               ↖ 被 {note.backlinks.length} 篇提到
             </button>
           )}
@@ -639,11 +639,101 @@ function NoteCard({ note, onEdit, onDelete, onOpen }) {
   );
 }
 
+/* ---------------- 链路：一层层往外剥（点 ▸ 才去取下一层，不一开就发一堆请求） ---------------- */
+
+const CHAIN_MAX = 5;
+
+const IconChevron = ({ open }) => (
+  <svg
+    width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"
+    style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .12s' }}
+  >
+    <path d="M9 5l7 7-7 7" />
+  </svg>
+);
+
+function ChainBranch({ id, createdAt, excerpt, dir, depth, path, onOpen }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const maxed = depth + 1 >= CHAIN_MAX;
+
+  const kids = data ? (dir === 'up' ? data.backlinks || [] : data.links || []) : null;
+
+  const toggle = async () => {
+    if (open) { setOpen(false); return; }
+    setOpen(true);
+    if (data || busy) return;
+    setBusy(true);
+    setErr('');
+    try { setData(await api.note(id)); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="chain-node">
+      <div className="chain-row">
+        {maxed
+          ? <span className="chain-toggle" title="最多追 5 层" aria-hidden="true">·</span>
+          : (
+            <button
+              className="chain-toggle"
+              onClick={toggle}
+              title={open ? '收起' : `往${dir === 'up' ? '上' : '下'}追一层`}
+              aria-label="追下一层"
+            >
+              {busy ? <Spinner dark /> : <IconChevron open={open} />}
+            </button>
+          )}
+        <button className="chain-main" onClick={() => onOpen(id)} title={excerpt}>
+          <span className="chain-time">{shortTime(createdAt)}</span>
+          <span className="chain-text">{excerpt || '（仅图片）'}</span>
+        </button>
+        {kids?.length > 0 && <span className="chain-count">{kids.length}</span>}
+      </div>
+      {open && (
+        <div className="chain-kids">
+          {busy && !kids && <div className="chain-hint">取链路…</div>}
+          {err && <div className="chain-hint err">{err}</div>}
+          {kids && kids.length === 0 && (
+            <div className="chain-hint">{dir === 'up' ? '没有更早的来源了' : '没有再往下延伸'}</div>
+          )}
+          {kids?.map((k) => (path.includes(k.id)
+            ? <div key={k.id} className="chain-hint loop">↺ 绕回上文那篇了</div>
+            : <ChainBranch key={k.id} {...k} dir={dir} depth={depth + 1} path={[...path, k.id]} onOpen={onOpen} />))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChainTree({ root, dir, onOpen }) {
+  const kids = dir === 'up' ? root.backlinks || [] : root.links || [];
+  return (
+    <section className="chain-sec">
+      <div className="chain-sec-head">
+        <b>{dir === 'up' ? '上游 · 它从哪儿长出来' : '下游 · 它又延伸到哪儿'}</b>
+        <span className="small muted">{kids.length ? `${kids.length} 篇` : '暂无'}</span>
+      </div>
+      {kids.length === 0
+        ? <div className="chain-hint">{dir === 'up' ? '还没有别的笔记提到它' : '它还没有指向别的笔记'}</div>
+        : (
+          <div className="chain-list">
+            {kids.map((k) => (
+              <ChainBranch key={k.id} {...k} dir={dir} depth={0} path={[root.id, k.id]} onOpen={onOpen} />
+            ))}
+          </div>
+        )}
+    </section>
+  );
+}
+
 /* ---------------- 编辑弹窗（居中，不铺满屏，内容超了在弹窗内滚动） ---------------- */
-function NoteModal({ note, onClose, onSaved, onRequestDelete, onPatched, onOpenNote }) {
+function NoteModal({ note, initialView = 'zh', onClose, onSaved, onRequestDelete, onPatched, onOpenNote }) {
   const [body, setBody] = useState(note.bodyText);
   const [saving, setSaving] = useState(false);
-  const [view, setView] = useState('zh');
+  const [view, setView] = useState(initialView);
   const [style, setStyle] = useState('idiomatic');
   const [translations, setTranslations] = useState(note.translations || {});
   const [translating, setTranslating] = useState(false);
@@ -677,10 +767,10 @@ function NoteModal({ note, onClose, onSaved, onRequestDelete, onPatched, onOpenN
     } catch (e) { toast(e.message, 'err'); }
   };
 
-  /** 沿着关联跳过去看源头；正文没存就先拦住，别把改动弄丢 */
+  /** 沿着关联跳过去看源头；正文没存就先拦住，别把改动弄丢。链路视图里跳转继续留在链路视图 */
   const goTo = (id) => {
     if (dirty) { toast('正文还没保存，先保存再跳过去', 'err'); return; }
-    onOpenNote?.(id);
+    onOpenNote?.(id, view === 'chain' ? 'chain' : 'zh');
   };
 
   // 正文跟着内容长高，屏幕装不下的部分交给弹窗自己纵向滚动
@@ -749,17 +839,33 @@ function NoteModal({ note, onClose, onSaved, onRequestDelete, onPatched, onOpenN
                   ))}
                 </div>
               )}
-              {hasEn && (
+              {hasEn && view !== 'chain' && (
                 <div className="seg">
                   <button className={view === 'zh' ? 'on' : ''} onClick={() => setView('zh')}>中文</button>
                   <button className={view === 'en' ? 'on' : ''} onClick={() => setView('en')}>English</button>
                 </div>
               )}
+              {view === 'chain'
+                ? <button className="btn-ghost btn btn-sm" onClick={() => setView('zh')}>返回正文</button>
+                : (
+                  <button
+                    className="btn-ghost btn btn-sm"
+                    onClick={() => setView('chain')}
+                    title="顺着关联一层层往前往后追"
+                  >
+                    链路{links.length + backlinks.length > 0 ? ` ${links.length + backlinks.length}` : ''}
+                  </button>
+                )}
               <button className="btn-ghost btn btn-sm" onClick={requestClose}>关闭</button>
             </div>
           </>
         )}
-        foot={(
+        foot={view === 'chain' ? (
+          <>
+            <button className="btn btn-sm btn-danger" onClick={() => onRequestDelete(note)}>删除</button>
+            <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={requestClose}>关闭</button>
+          </>
+        ) : (
           <>
             <button className="btn btn-sm" onClick={doTranslate} disabled={translating || !note.bodyText.trim()}>
               {translating ? <><Spinner dark /> 翻译中</> : hasEn ? '重新翻译' : '译成英文'}
@@ -777,7 +883,15 @@ function NoteModal({ note, onClose, onSaved, onRequestDelete, onPatched, onOpenN
           </>
         )}
       >
-        {view === 'zh' ? (
+        {view === 'chain' ? (
+          <div className="chain-wrap">
+            <div className="small muted" style={{ marginBottom: 14 }}>
+              点左边箭头继续追一层（最多 5 层），点任意一行直接打开那篇。
+            </div>
+            <ChainTree root={{ id: note.id, links, backlinks }} dir="up" onOpen={goTo} />
+            <ChainTree root={{ id: note.id, links, backlinks }} dir="down" onOpen={goTo} />
+          </div>
+        ) : view === 'zh' ? (
           <>
             <textarea
               ref={taRef}
@@ -878,6 +992,7 @@ export default function Stream() {
   const [loading, setLoading] = useState(true);
   const [done, setDone] = useState(false);
   const [active, setActive] = useState(null);   // 正在编辑的笔记
+  const [activeView, setActiveView] = useState('zh'); // 打开时停在正文还是链路
   const [deleting, setDeleting] = useState(null); // 待确认删除的笔记
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [tagsFlat, setTagsFlat] = useState([]);
@@ -924,7 +1039,8 @@ export default function Stream() {
   };
 
   /** 顺着一枚关联跳到那篇笔记：列表里已加载的直接用，没加载的补一次 */
-  const openNoteById = async (id) => {
+  const openNoteById = async (id, view = 'zh') => {
+    setActiveView(view);
     const local = items.find((x) => x.id === id);
     if (local) { setActive(local); return; }
     try { setActive(await api.note(id)); } catch (e) { toast(e.message, 'err'); }
@@ -962,7 +1078,14 @@ export default function Stream() {
 
       {/* 不按天分组：每条卡片自己带「年月日 时分」，长列表往下滑也不会丢日期 */}
       {items.map((n) => (
-        <NoteCard key={n.id} note={n} onEdit={setActive} onDelete={setDeleting} onOpen={openNoteById} />
+        <NoteCard
+          key={n.id}
+          note={n}
+          onEdit={(x) => { setActiveView('zh'); setActive(x); }}
+          onDelete={setDeleting}
+          onOpen={openNoteById}
+          onChain={(x) => { setActiveView('chain'); setActive(x); }}
+        />
       ))}
 
       <div ref={sentinel} style={{ height: 1 }} />
@@ -971,7 +1094,9 @@ export default function Stream() {
 
       {active && (
         <NoteModal
+          key={active.id}
           note={active}
+          initialView={activeView}
           onClose={() => setActive(null)}
           onRequestDelete={(n) => setDeleting(n)}
           onSaved={(n) => {

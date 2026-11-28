@@ -40,36 +40,64 @@ export function mdBoldToStrong(text) {
 
 const TAG_RE = /(^|\s)#([^\s#<]+)/g;
 
-/** 从正文纯文本里抽标签，并从正文里删掉标签文本 */
+/** 从正文纯文本里抽标签，并从正文里删掉标签文本
+ *  逐行处理，避免全局替换把行首标签前的换行一起吃掉（那样这一行会黏到上一行去）；
+ *  标签独占一行就整行不留，免得凭空多出一个空段 */
 export function splitTags(plainText) {
   const tags = [];
   const seen = new Set();
   const text = String(plainText || '');
-  TAG_RE.lastIndex = 0;
-  let m;
-  while ((m = TAG_RE.exec(text))) {
-    const raw = (m[2] || '').trim();
-    if (!raw) continue;
-    if (/^\d+$/.test(raw)) continue; // #1 #2024 视为序号
-    const segs = raw.split('/').filter(Boolean).slice(0, 3);
-    if (!segs.length) continue;
-    const path = segs.join('/');
-    if (seen.has(path)) continue;
-    seen.add(path);
-    tags.push({ path });
+
+  /** 单行抽标签：返回删掉标签后的行，以及这一行是否被改过 */
+  const stripLine = (line) => {
+    TAG_RE.lastIndex = 0;
+    let removed = false;
+    const out = line.replace(TAG_RE, (m, lead, name) => {
+      const raw = (name || '').trim();
+      if (!raw) return m;
+      if (/^\d+$/.test(raw)) return m; // #1 #2024 视为序号，原样留着
+      const segs = raw.split('/').filter(Boolean).slice(0, 3);
+      if (!segs.length) return m;
+      const path = segs.join('/');
+      if (!seen.has(path)) { seen.add(path); tags.push({ path }); }
+      removed = true;
+      return ' ';
+    });
+    return { out, removed };
+  };
+
+  const lines = [];
+  for (const line of text.split('\n')) {
+    const { out, removed } = stripLine(line);
+    if (!removed) { lines.push(line); continue; }
+    const kept = out.replace(/^\s+/, '').replace(/\s+$/, '');
+    if (kept) lines.push(kept);
   }
-  TAG_RE.lastIndex = 0;
-  let cleaned = text.replace(TAG_RE, ' ');
-  cleaned = cleaned.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+
+  const cleaned = lines.join('\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
   return { tags, body: cleaned };
+}
+
+/** 清掉每行行尾的隐形占位：半角空格、制表符、全角空格（U+3000），顺带去掉末尾空行
+ *  只管行尾，行首缩进与行内空格一个字不动 */
+export function trimLineEnds(raw) {
+  return String(raw || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t\u3000]+$/gm, '')
+    .replace(/\n+$/, '');
 }
 
 /** 编辑器里用户手写的正文 → 清洗 + 抽标签
  *  支持的轻量标记：`- ` / `* ` 无序列表、`1. ` 有序列表、`**加粗**`、空行分段 */
 export function normalizeUserBody(raw) {
-  const text = String(raw || '').replace(/\r\n/g, '\n');
+  const text = trimLineEnds(raw);
   const { tags, body } = splitTags(text);
-  return { tags: tags.map((t) => t.path), bodyText: body, bodyHtml: blocksToHtml(body) };
+  // 抽掉标签后会留下一个空格，可能正好落在行尾，再清一次
+  const clean = trimLineEnds(body);
+  return { tags: tags.map((t) => t.path), bodyText: clean, bodyHtml: blocksToHtml(clean) };
 }
 
 const UL_RE = /^\s*([-*·•])\s+(.*)$/;
