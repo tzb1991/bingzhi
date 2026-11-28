@@ -1,0 +1,23 @@
+{
+  "name": "bingzhi",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "冰知 · 个人卡片笔记 + 洞察观察器",
+  "engines": { "node": ">=22.5.0" },
+  "scripts": {
+    "dev": "node server/dev.js",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "import": "node server/import-cli.js"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "vite": "^5.4.8"
+  }
+}

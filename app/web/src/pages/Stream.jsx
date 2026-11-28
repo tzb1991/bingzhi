@@ -1,0 +1,743 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { api } from '../api.js';
+import {
+  SafeHtml, Modal, ConfirmDialog, useToast, fmtDateTime, Spinner, copyToClipboard,
+} from '../ui.jsx';
+import { useApp } from '../App.jsx';
+
+/* ---------------- 输入框 ---------------- */
+
+const FONT_SIZES = [
+  { key: 'sm', label: '小', px: 13 },
+  { key: 'md', label: '标准', px: 14.5 },
+  { key: 'lg', label: '大', px: 16.5 },
+];
+const FONT_PX = Object.fromEntries(FONT_SIZES.map((f) => [f.key, f.px]));
+
+const IconImage = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="4.5" width="18" height="15" rx="2.6" />
+    <circle cx="8.6" cy="9.6" r="1.5" />
+    <path d="M4 17.2 9.4 12l3.4 3.2 2.7-2.4L20 16.8" />
+  </svg>
+);
+const IconListUl = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+    <path d="M9 6.5h11M9 12h11M9 17.5h11" />
+    <circle cx="4.6" cy="6.5" r="1.15" fill="currentColor" stroke="none" />
+    <circle cx="4.6" cy="12" r="1.15" fill="currentColor" stroke="none" />
+    <circle cx="4.6" cy="17.5" r="1.15" fill="currentColor" stroke="none" />
+  </svg>
+);
+const IconListOl = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9.5 6.5h10.5M9.5 12H20M9.5 17.5H20" />
+    <path d="M3.4 5.2 4.6 4.6v3.6" />
+    <path d="M3.2 11.1a1.35 1.35 0 0 1 2.2 1c0 .9-2.2 1.7-2.2 2.5h2.4" />
+    <path d="M3.3 16.4h2.2l-1.3 1.5a1.2 1.2 0 1 1-.7 2.1" />
+  </svg>
+);
+const IconSend = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4.5 12h13M12 6.2 17.8 12 12 17.8" />
+  </svg>
+);
+
+function Composer({ onCreated, tagsFlat }) {
+  const [text, setText] = useState('');
+  const [images, setImages] = useState([]);
+  const [fontSize, setFontSize] = useState('md');
+  const [aaOpen, setAaOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pop, setPop] = useState(null); // {query, index}
+  const ref = useRef(null);
+  const fileRef = useRef(null);
+  const toast = useToast();
+
+  useEffect(() => {
+    const t = setTimeout(() => ref.current?.focus(), 60);
+    return () => clearTimeout(t);
+  }, []);
+
+  const autoGrow = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.45)}px`;
+  };
+
+  const options = useMemo(() => {
+    if (!pop) return [];
+    const q = pop.query.toLowerCase();
+    const hits = tagsFlat
+      .filter((t) => !q || t.path.toLowerCase().includes(q))
+      .slice(0, 8)
+      .map((t) => ({ path: t.path, count: t.branch_count, isNew: false }));
+    if (q && !tagsFlat.some((t) => t.path === pop.query)) {
+      hits.push({ path: pop.query, count: null, isNew: true });
+    }
+    return hits;
+  }, [pop, tagsFlat]);
+
+  const syncPopup = (val, caret) => {
+    const before = val.slice(0, caret);
+    const m = before.match(/(^|\s)#([^\s#]*)$/);
+    if (!m) { setPop(null); return; }
+    setPop({ query: m[2], index: 0, start: caret - m[2].length - 1, end: caret });
+  };
+
+  const onChange = (e) => {
+    setText(e.target.value);
+    autoGrow();
+    syncPopup(e.target.value, e.target.selectionStart);
+  };
+
+  const applyTag = (path) => {
+    if (!pop) return;
+    const next = text.slice(0, pop.start) + `#${path} ` + text.slice(pop.end);
+    setText(next);
+    setPop(null);
+    requestAnimationFrame(() => {
+      const pos = pop.start + path.length + 2;
+      ref.current?.focus();
+      ref.current?.setSelectionRange(pos, pos);
+      autoGrow();
+    });
+  };
+
+  /** 在光标处插入（替换选区），并维护光标位置 */
+  const insertAtCaret = (raw) => {
+    const el = ref.current;
+    if (!el) return;
+    const s = el.selectionStart ?? text.length;
+    const e = el.selectionEnd ?? s;
+    const next = text.slice(0, s) + raw + text.slice(e);
+    setText(next);
+    const pos = s + raw.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(pos, pos);
+      autoGrow();
+      syncPopup(next, pos);
+    });
+  };
+
+  /** 工具条「#」：补一个空格再插 #，顺带把标签下拉唤出来 */
+  const insertTagMark = () => {
+    const el = ref.current;
+    if (!el) return;
+    const s = el.selectionStart ?? text.length;
+    const needSpace = s > 0 && !/\s/.test(text[s - 1]);
+    insertAtCaret(`${needSpace ? ' ' : ''}#`);
+  };
+
+  /** 列表：给选中的每一行加/去前缀，再点一次就取消 */
+  const toggleList = (kind) => {
+    const el = ref.current;
+    if (!el) return;
+    const s = el.selectionStart ?? 0;
+    const e = el.selectionEnd ?? s;
+    const start = text.lastIndexOf('\n', s - 1) + 1;
+    const nl = text.indexOf('\n', e);
+    const end = nl === -1 ? text.length : nl;
+    const lines = text.slice(start, end).split('\n');
+    const re = kind === 'ul' ? /^\s*[-*]\s+/ : /^\s*\d+[.)]\s+/;
+    const allOn = lines.every((l) => !l.trim() || re.test(l));
+    // 空行上点列表：直接落一个标记，接着就能写
+    const blankBlock = lines.every((l) => !l.trim());
+    const out = blankBlock
+      ? (kind === 'ul' ? '- ' : '1. ')
+      : lines.map((l, i) => {
+        if (!l.trim()) return l;
+        const bare = l.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '');
+        if (allOn) return bare;
+        return kind === 'ul' ? `- ${bare}` : `${i + 1}. ${bare}`;
+      }).join('\n');
+    const next = text.slice(0, start) + out + text.slice(end);
+    setText(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + out.length, start + out.length);
+      autoGrow();
+    });
+  };
+
+  const pickFiles = async (e) => {
+    const files = [...(e.target.files || [])].filter((f) => f.type.startsWith('image/'));
+    e.target.value = '';
+    await uploadFiles(files);
+  };
+
+  const uploadFiles = async (files) => {
+    for (const f of files.slice(0, 6)) {
+      const dataUrl = await new Promise((res) => {
+        const fr = new FileReader();
+        fr.onload = () => res(fr.result);
+        fr.readAsDataURL(f);
+      });
+      try {
+        const r = await api.uploadImage(dataUrl);
+        setImages((l) => [...l, r]);
+      } catch (err) { toast(`图片没传上：${err.message}`, 'err'); }
+    }
+  };
+
+  const onKeyDown = (e) => {
+    if (pop && options.length) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setPop((p) => ({ ...p, index: Math.min(p.index + 1, options.length - 1) })); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setPop((p) => ({ ...p, index: Math.max(p.index - 1, 0) })); return; }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.shiftKey)) {
+        e.preventDefault(); applyTag(options[pop.index].path); return;
+      }
+      if (e.key === 'Escape') { setPop(null); return; }
+    }
+    // 列表里回车自动续上标记；空标记回车则退出列表
+    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      const el = ref.current;
+      const s = el?.selectionStart ?? -1;
+      if (s >= 0) {
+        const lineStart = text.lastIndexOf('\n', s - 1) + 1;
+        const line = text.slice(lineStart, s);
+        const m = line.match(/^([ \t]*)(-\s|\d+[.)]\s)/);
+        if (m) {
+          e.preventDefault();
+          const rest = line.slice(m[0].length);
+          // 空列表项再回车 → 退出列表（把这一行的标记删掉）
+          const next = rest.trim()
+            ? text.slice(0, s) + `\n${m[1]}${m[2].startsWith('-') ? '- ' : `${parseInt(m[2], 10) + 1}. `}` + text.slice(s)
+            : text.slice(0, lineStart) + text.slice(s);
+          const pos = rest.trim() ? s + 1 + m[1].length + m[2].length : lineStart;
+          setText(next);
+          const el2 = el;
+          requestAnimationFrame(() => {
+            el2.focus();
+            el2.setSelectionRange(pos, pos);
+            autoGrow();
+          });
+          return;
+        }
+      }
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submit(); }
+  };
+
+  const onPaste = async (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    e.preventDefault();
+    await uploadFiles(files);
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    if (!text.trim() && !images.length) return;
+    setBusy(true);
+    try {
+      const note = await api.createNote({ body: text, images: images.map((i) => i.token), fontSize });
+      setText(''); setImages([]); setPop(null); setAaOpen(false); setFontSize('md');
+      if (ref.current) { ref.current.style.height = 'auto'; ref.current.focus(); }
+      onCreated(note);
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const empty = !text.trim() && !images.length;
+
+  return (
+    <div className="composer">
+      <div className="composer-inner">
+        <textarea
+          ref={ref}
+          value={text}
+          onChange={onChange}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          onBlur={() => setTimeout(() => { setPop(null); setAaOpen(false); }, 160)}
+          placeholder="现在的想法是…"
+          rows={1}
+          style={{ fontSize: FONT_PX[fontSize] }}
+        />
+      </div>
+      {images.length > 0 && (
+        <div className="composer-thumbs">
+          {images.map((im) => (
+            <div className="rm" key={im.token}>
+              <img src={im.url} alt="" />
+              <b onClick={() => setImages((l) => l.filter((x) => x.token !== im.token))}>×</b>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="composer-bar">
+        <div className="composer-tools">
+          <button className="tool-btn" title="标签" aria-label="插入标签" onClick={insertTagMark}>#</button>
+          <button className="tool-btn" title="图片" aria-label="插入图片" onClick={() => fileRef.current?.click()}>
+            <IconImage />
+          </button>
+          <span className="tool-sep" />
+          <button
+            className={`tool-btn tool-aa ${aaOpen ? 'on' : ''}`}
+            title="字号"
+            aria-label="字号"
+            aria-expanded={aaOpen}
+            onClick={() => setAaOpen((v) => !v)}
+          >
+            Aa
+          </button>
+          <button className="tool-btn" title="有序列表" aria-label="有序列表" onClick={() => toggleList('ol')}>
+            <IconListOl />
+          </button>
+          <button className="tool-btn" title="无序列表" aria-label="无序列表" onClick={() => toggleList('ul')}>
+            <IconListUl />
+          </button>
+        </div>
+        <span className="hint">⌘ + Enter 记下</span>
+        <button className="send-btn" onClick={submit} disabled={busy || empty} title="记下（⌘ + Enter）" aria-label="记下">
+          {busy ? <Spinner /> : <IconSend />}
+        </button>
+
+        {aaOpen && (
+          <div className="aa-pop">
+            {FONT_SIZES.map((f) => (
+              <button
+                key={f.key}
+                className={`aa-item ${fontSize === f.key ? 'on' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => { setFontSize(f.key); setAaOpen(false); ref.current?.focus(); }}
+              >
+                <span style={{ fontSize: Math.max(f.px - 1, 12) }}>{f.label}</span>
+                <span className="aa-sample" style={{ fontSize: f.px }}>字</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={pickFiles} />
+
+      {pop && options.length > 0 && (
+        <div className="tag-pop" style={{ top: '100%', left: 12, marginTop: 4 }}>
+          {options.map((o, i) => (
+            <div
+              key={o.path + i}
+              className={`tag-pop-item ${i === pop.index ? 'on' : ''} ${o.isNew ? 'tag-pop-new' : ''}`}
+              onMouseDown={(e) => { e.preventDefault(); applyTag(o.path); }}
+            >
+              <span>#{o.path}</span>
+              {o.isNew ? <span className="cnt">新建</span> : <span className="cnt">{o.count}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- 卡片 ---------------- */
+
+// 折叠高度：约 6 行正文。超过就收起，留「展开全文」手动拉开
+const CLAMP_PX = 168;
+const CLAMP_TOLERANCE = 24; // 少一点点不折，免得为了半行字多一个按钮
+
+const CopyIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="9" y="9" width="11" height="11" rx="2.2" />
+    <path d="M15 5.5A2.5 2.5 0 0 0 12.5 3H6.2A2.2 2.2 0 0 0 4 5.2v6.3A2.5 2.5 0 0 0 6.5 14" />
+  </svg>
+);
+
+function copyTextOf(note) {
+  const parts = [note.bodyText || ''];
+  const imgs = (note.images || []).filter((im) => im.url).map((im) => im.url);
+  if (imgs.length) parts.push(imgs.join('\n'));
+  return parts.filter(Boolean).join('\n\n');
+}
+
+function NoteCard({ note, onEdit, onDelete }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [needsClamp, setNeedsClamp] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const bodyRef = useRef(null);
+  const menuRef = useRef(null);
+  const toast = useToast();
+
+  // 量真实内容高度；max-height 不影响 scrollHeight，所以折叠状态下也能量准
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    setNeedsClamp(el.scrollHeight > CLAMP_PX + CLAMP_TOLERANCE);
+  }, [note.bodyHtml, note.fontSize]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDocDown = (e) => { if (!menuRef.current?.contains(e.target)) setMenuOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('mousedown', onDocDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
+  const copy = async () => {
+    const ok = await copyToClipboard(copyTextOf(note));
+    if (!ok) { toast('复制失败，请手动选中文字', 'err'); return; }
+    setCopied(true);
+    toast('已复制这篇笔记');
+    setTimeout(() => setCopied(false), 1400);
+  };
+
+  const clamped = needsClamp && !expanded;
+
+  return (
+    <div className={`note ${menuOpen ? 'menu-open' : ''}`}>
+      <div className="note-meta">
+        <span className="note-time">{fmtDateTime(note.createdAt)}</span>
+        {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
+        {note.translations && Object.keys(note.translations).length > 0 && <span className="chip">EN</span>}
+
+        <div className="note-menu" ref={menuRef}>
+          <button
+            className="note-menu-btn"
+            title="更多操作"
+            aria-label="更多操作"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+            </svg>
+          </button>
+          {menuOpen && (
+            <div className="note-menu-pop" role="menu">
+              <button role="menuitem" onClick={() => { setMenuOpen(false); onEdit(note); }}>编辑</button>
+              <button role="menuitem" onClick={() => { setMenuOpen(false); copy(); }}>复制全文</button>
+              <button role="menuitem" className="danger" onClick={() => { setMenuOpen(false); onDelete(note); }}>删除</button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div
+        ref={bodyRef}
+        className={`note-clamp ${clamped ? 'on' : ''}`}
+        style={clamped ? { maxHeight: CLAMP_PX } : undefined}
+      >
+        <SafeHtml className={`note-body fs-${note.fontSize || 'md'}`} html={note.bodyHtml} />
+      </div>
+
+      {needsClamp && (
+        <button className="note-expand" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? '收起' : '展开全文'}
+        </button>
+      )}
+
+      {note.images?.length > 0 && (
+        <div className="note-imgs">
+          {note.images.map((im, i) => im.url
+            ? <img key={i} src={im.url} alt="" loading="lazy" />
+            : <div key={i} className="chip chip-warn">图片丢失</div>)}
+        </div>
+      )}
+      {note.link?.title && (
+        <div className="note-link">
+          <b>{note.link.title}</b>
+          <span>{note.link.site || ''}{note.link.desc ? ` · ${note.link.desc}` : ''}</span>
+        </div>
+      )}
+
+      <button className={`note-copy ${copied ? 'copied' : ''}`} onClick={copy} title="复制这篇笔记" aria-label="复制这篇笔记">
+        {copied ? <span className="note-copy-ok">✓</span> : <CopyIcon />}
+      </button>
+    </div>
+  );
+}
+
+/* ---------------- 编辑弹窗（居中，不铺满屏，内容超了在弹窗内滚动） ---------------- */
+function NoteModal({ note, onClose, onSaved, onRequestDelete }) {
+  const [body, setBody] = useState(note.bodyText);
+  const [saving, setSaving] = useState(false);
+  const [view, setView] = useState('zh');
+  const [style, setStyle] = useState('idiomatic');
+  const [translations, setTranslations] = useState(note.translations || {});
+  const [translating, setTranslating] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [askDiscard, setAskDiscard] = useState(false);
+  const [font, setFont] = useState(note.fontSize || 'md');
+  const taRef = useRef(null);
+  const toast = useToast();
+  const dirty = body !== note.bodyText || font !== (note.fontSize || 'md');
+
+  // 正文跟着内容长高，屏幕装不下的部分交给弹窗自己纵向滚动
+  const grow = useCallback(() => {
+    const el = taRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(200, el.scrollHeight)}px`;
+  }, []);
+
+  useEffect(() => {
+    if (view === 'zh') requestAnimationFrame(grow);
+  }, [view, grow, font]);
+
+  const save = async () => {
+    if (!dirty) return;
+    setSaving(true);
+    try {
+      const n = await api.updateNote(note.id, { body, fontSize: font });
+      if (Object.keys(translations).length) setStale(true);
+      onSaved(n);
+      toast('已保存');
+    } catch (e) { toast(e.message, 'err'); } finally { setSaving(false); }
+  };
+
+  const doTranslate = async () => {
+    setTranslating(true);
+    try {
+      const r = await api.translate(note.id, ['idiomatic', 'literal']);
+      setTranslations(r.translations);
+      setStale(false);
+      setView('en');
+      toast('译文已生成');
+    } catch (e) { toast(e.message, 'err'); } finally { setTranslating(false); }
+  };
+
+  const requestClose = () => {
+    if (dirty && !saving) { setAskDiscard(true); return; }
+    onClose();
+  };
+
+  const hasEn = Object.keys(translations).length > 0;
+
+  return (
+    <>
+      <Modal
+        open
+        onClose={requestClose}
+        head={(
+          <>
+            <span className="small muted mono">{fmtDateTime(note.createdAt)}</span>
+            {note.tags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+              {view === 'zh' && (
+                <div className="seg seg-font" title="字号">
+                  {FONT_SIZES.map((f) => (
+                    <button
+                      key={f.key}
+                      className={font === f.key ? 'on' : ''}
+                      onClick={() => setFont(f.key)}
+                      style={{ fontSize: Math.max(f.px - 2, 11) }}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {hasEn && (
+                <div className="seg">
+                  <button className={view === 'zh' ? 'on' : ''} onClick={() => setView('zh')}>中文</button>
+                  <button className={view === 'en' ? 'on' : ''} onClick={() => setView('en')}>English</button>
+                </div>
+              )}
+              <button className="btn-ghost btn btn-sm" onClick={requestClose}>关闭</button>
+            </div>
+          </>
+        )}
+        foot={(
+          <>
+            <button className="btn btn-sm" onClick={doTranslate} disabled={translating || !note.bodyText.trim()}>
+              {translating ? <><Spinner dark /> 翻译中</> : hasEn ? '重新翻译' : '译成英文'}
+            </button>
+            {hasEn && (
+              <div className="seg">
+                <button className={style === 'idiomatic' ? 'on' : ''} onClick={() => setStyle('idiomatic')}>地道版</button>
+                <button className={style === 'literal' ? 'on' : ''} onClick={() => setStyle('literal')}>直译版</button>
+              </div>
+            )}
+            <button className="btn btn-sm btn-danger" style={{ marginLeft: 'auto' }} onClick={() => onRequestDelete(note)}>删除</button>
+            <button className="btn btn-sm btn-primary" onClick={save} disabled={!dirty || saving}>
+              {saving ? '保存中' : dirty ? '保存' : '已保存'}
+            </button>
+          </>
+        )}
+      >
+        {view === 'zh' ? (
+          <>
+            <textarea
+              ref={taRef}
+              className="editor editor-modal"
+              value={body}
+              onChange={(e) => { setBody(e.target.value); grow(); }}
+              spellCheck={false}
+              style={{ fontSize: FONT_PX[font] }}
+            />
+            <div className="small muted" style={{ marginTop: 8 }}>
+              标签写在正文里（`#标签` 或 `#父/子`），保存时自动识别；列表用每行开头的 `- ` 或 `1. `。
+            </div>
+            {note.images?.length > 0 && (
+              <div className="note-imgs" style={{ marginTop: 14 }}>
+                {note.images.map((im, i) => im.url ? <img key={i} src={im.url} alt="" /> : null)}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {stale && (
+              <div className="notice" style={{ marginBottom: 12 }}>
+                原文已改动，<strong>这份译文对应的是旧版本</strong>。点「重新翻译」更新。
+              </div>
+            )}
+            <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.85, fontSize: FONT_PX[font] }}>
+              {translations[style] || '这个版本还没生成'}
+            </div>
+          </>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={askDiscard}
+        title="放弃这次修改？"
+        desc="正文改过但还没保存，关掉就没了。"
+        confirmText="放弃修改"
+        cancelText="继续编辑"
+        onCancel={() => setAskDiscard(false)}
+        onConfirm={() => { setAskDiscard(false); onClose(); }}
+      />
+    </>
+  );
+}
+
+/* ---------------- 页面 ---------------- */
+export default function Stream() {
+  const [params] = useSearchParams();
+  const tag = params.get('tag') || '';
+  const untagged = params.get('untagged') === '1';
+  const [items, setItems] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [done, setDone] = useState(false);
+  const [active, setActive] = useState(null);   // 正在编辑的笔记
+  const [deleting, setDeleting] = useState(null); // 待确认删除的笔记
+  const [deletingBusy, setDeletingBusy] = useState(false);
+  const [tagsFlat, setTagsFlat] = useState([]);
+  const [savedId, setSavedId] = useState(null);
+  const sentinel = useRef(null);
+  const toast = useToast();
+  const { refresh, boot } = useApp();
+  const trashDays = boot?.trashDays || 30;
+
+  const load = useCallback(async (reset) => {
+    if (!reset && (!cursor || done)) return; // 防止首屏 observer 立刻触发导致重复拉第一页
+    setLoading(true);
+    try {
+      const r = await api.notes({ tag, untagged: untagged ? 1 : '', cursor: reset ? '' : cursor, limit: 30 });
+      setItems((prev) => (reset ? r.items : [...prev, ...r.items]));
+      setCursor(r.nextCursor);
+      setDone(!r.nextCursor);
+    } finally { setLoading(false); }
+  }, [tag, untagged, cursor, done]);
+
+  useEffect(() => {
+    setItems([]); setCursor(null); setDone(false);
+    api.tags().then((d) => setTagsFlat(d.flat)).catch(() => {});
+    load(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tag, untagged]);
+
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const io = new IntersectionObserver((es) => {
+      if (es[0].isIntersecting && !loading && !done) load(false);
+    }, { rootMargin: '400px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [load, loading, done]);
+
+  const onCreated = (note) => {
+    setItems((l) => [note, ...l]);
+    setSavedId(note.id);
+    setTimeout(() => setSavedId(null), 1200);
+    refresh();
+    api.tags().then((d) => setTagsFlat(d.flat)).catch(() => {});
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting || deletingBusy) return;
+    setDeletingBusy(true);
+    try {
+      await api.deleteNote(deleting.id);
+      setItems((l) => l.filter((x) => x.id !== deleting.id));
+      if (active?.id === deleting.id) setActive(null);
+      setDeleting(null);
+      toast(`已移入回收站，${trashDays} 天内可恢复`);
+      refresh();
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
+
+  return (
+    <div className="page">
+      <div className="composer-dock">
+        <Composer onCreated={onCreated} tagsFlat={tagsFlat} />
+      </div>
+
+      {!untagged && !tag && items.length === 0 && !loading && (
+        <div className="empty">
+          <h3>记下第一句想法，剩下的交给观察台</h3>
+          或者先去 <a href="/import" className="ghost-link">导入旧的 flomo 笔记</a>
+        </div>
+      )}
+
+      {/* 不按天分组：每条卡片自己带「年月日 时分」，长列表往下滑也不会丢日期 */}
+      {items.map((n) => (
+        <NoteCard key={n.id} note={n} onEdit={setActive} onDelete={setDeleting} />
+      ))}
+
+      <div ref={sentinel} style={{ height: 1 }} />
+      {loading && <div className="empty" style={{ padding: 24 }}><Spinner dark /></div>}
+      {done && items.length > 0 && <div className="empty" style={{ padding: 26 }}>到这里就是全部了</div>}
+
+      {active && (
+        <NoteModal
+          note={active}
+          onClose={() => setActive(null)}
+          onRequestDelete={(n) => setDeleting(n)}
+          onSaved={(n) => {
+            setActive(n);
+            setItems((l) => l.map((x) => (x.id === n.id ? n : x)));
+            refresh();
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={!!deleting}
+        title="确认删除吗？"
+        desc={(
+          <>
+            删除后 <b>{trashDays} 天</b>内在回收站可恢复，过期才会彻底清掉。
+            {deleting?.bodyText ? (
+              <div className="confirm-quote">{(deleting.bodyText || '').slice(0, 60)}{(deleting.bodyText || '').length > 60 ? '…' : ''}</div>
+            ) : null}
+          </>
+        )}
+        confirmText="删除"
+        busy={deletingBusy}
+        onCancel={() => { if (!deletingBusy) setDeleting(null); }}
+        onConfirm={confirmDelete}
+      />
+    </div>
+  );
+}
