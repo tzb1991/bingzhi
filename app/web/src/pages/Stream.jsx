@@ -60,7 +60,8 @@ function Composer({ onCreated, tagsFlat }) {
   const [aaOpen, setAaOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pop, setPop] = useState(null); // {query, index}
-  const [composing, setComposing] = useState(false);
+  // 组字期间也照常分色；只有输入法把预编辑字留在 DOM、没进 state 时才退成普通显示（否则会看着像丢字）
+  const [imeLag, setImeLag] = useState(false);
   const ref = useRef(null);
   const ghostRef = useRef(null);
   const fileRef = useRef(null);
@@ -251,7 +252,7 @@ function Composer({ onCreated, tagsFlat }) {
   return (
     <div className="composer">
       <div className="composer-inner">
-        {!composing && (
+        {!imeLag && (
           <div className="composer-ghost" ref={ghostRef} aria-hidden="true" style={{ fontSize: FONT_PX[fontSize] }}>
             {text ? segments.map((sg, i) => (
               sg.c ? <span key={i} className={`tk-${sg.c}`}>{sg.t}</span> : <React.Fragment key={i}>{sg.t}</React.Fragment>
@@ -268,13 +269,16 @@ function Composer({ onCreated, tagsFlat }) {
           onScroll={(e) => {
             if (ghostRef.current) ghostRef.current.style.transform = `translateY(${-e.target.scrollTop}px)`;
           }}
-          onCompositionStart={() => setComposing(true)}
-          onCompositionEnd={() => setComposing(false)}
-          onBlur={() => setTimeout(() => { setPop(null); setAaOpen(false); }, 160)}
+          onCompositionUpdate={() => {
+            const el = ref.current;
+            if (el) setImeLag(el.value.length > text.length);
+          }}
+          onCompositionEnd={() => setImeLag(false)}
+          onBlur={() => setTimeout(() => { setPop(null); setAaOpen(false); setImeLag(false); }, 160)}
           placeholder="现在的想法是…"
           spellCheck={false}
           rows={1}
-          className={composing ? 'composing' : ''}
+          className={imeLag ? 'ime-lag' : ''}
           style={{ fontSize: FONT_PX[fontSize] }}
         />
       </div>

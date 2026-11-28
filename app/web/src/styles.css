@@ -195,7 +195,8 @@ input, textarea, select { font: inherit; color: inherit; }
   position: relative; z-index: 1;
   color: transparent; caret-color: var(--ink); -webkit-text-fill-color: transparent;
 }
-.composer textarea.composing { color: var(--ink); -webkit-text-fill-color: var(--ink); }
+/* 输入法把预编辑字留在 DOM 没进 state 时的兜底：退回普通显示，宁可少分色也不能看着像丢字 */
+.composer textarea.ime-lag { color: var(--ink); -webkit-text-fill-color: var(--ink); }
 .composer textarea::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
 .composer-bar {
   display: flex; align-items: center; gap: 8px; padding: 5px 8px 2px 10px;
