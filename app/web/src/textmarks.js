@@ -98,8 +98,20 @@ export function segmentsOf(text) {
       while (j < src.length && !/[\s#]/.test(src[j])) j += 1;
       if (j > i + 1) { out.push({ t: src.slice(i, j), c: 'tag' }); i = j; lineStart = false; continue; }
     }
+    // 空白：全角空格、以及行尾那串——它们占位置却不显形，光标会看起来「飘」在字外
+    if (/[ \t\u00a0\u3000]/.test(ch)) {
+      let j = i + 1;
+      while (j < src.length && /[ \t\u00a0\u3000]/.test(src[j])) j += 1;
+      const run = src.slice(i, j);
+      const atLineEnd = j >= src.length || src[j] === '\n';
+      out.push({ t: run, c: run.includes('\u3000') || atLineEnd ? 'sp' : '' });
+      i = j;
+      lineStart = false;
+      continue;
+    }
     let j = i + 1;
-    while (j < src.length && src[j] !== '\n' && !(src[j] === '#' && /\s/.test(src[j - 1]))) j += 1;
+    while (j < src.length && src[j] !== '\n' && !/[\s\u3000]/.test(src[j])
+      && !(src[j] === '#' && /\s/.test(src[j - 1]))) j += 1;
     out.push({ t: src.slice(i, j), c: '' });
     i = j;
     lineStart = false;
