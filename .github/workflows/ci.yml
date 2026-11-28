@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-smoke:
+    name: 语法检查 / 构建 / 冒烟
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 后端语法检查
+        run: |
+          for f in server/*.js; do
+            echo "check $f"
+            node --check "$f" || exit 1
+          done
+
+      - name: 构建前端
+        run: npm run build
+
+      - name: 冒烟（启动后请求 /api/bootstrap）
+        run: |
+          node server/index.js &
+          SERVER_PID=$!
+          ok=""
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8787/api/bootstrap > /dev/null; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          kill "$SERVER_PID" 2>/dev/null || true
+          if [ -z "$ok" ]; then
+            echo "::error::服务 30 秒内没有起来"
+            exit 1
+          fi
+          echo "服务正常响应"
