@@ -47,13 +47,12 @@ export const api = {
   rollback: (id) => req(`/import/batches/${id}/rollback`, { method: 'POST' }),
 
   observers: () => req('/observers'),
-  estimate: (id, body) => req(`/observers/${id}/estimate`, { method: 'POST', body }),
+  scope: (body) => req('/observe/scope', { method: 'POST', body }),
 
   reports: (params) => req(`/reports?${qs(params)}`),
   report: (id) => req(`/reports/${id}`),
   renameReport: (id, title) => req(`/reports/${id}`, { method: 'PATCH', body: { title } }),
   deleteReport: (id) => req(`/reports/${id}`, { method: 'DELETE' }),
-  verdict: (id, verdict, note) => req(`/observations/${id}/verdict`, { method: 'POST', body: { verdict, note } }),
   quality: () => req('/quality'),
 
   settings: () => req('/settings'),

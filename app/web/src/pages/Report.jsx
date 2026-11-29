@@ -1,13 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { Drawer, SafeHtml, useToast, Spinner, InlineMd } from '../ui.jsx';
-
-const VERDICT_LABEL = {
-  useful: '说对了，我之前没意识到',
-  known: '说对了，但我早知道',
-  wrong: '说错了',
-};
+import { Drawer, SafeHtml, InlineMd } from '../ui.jsx';
 
 function CiteChip({ no, cited, onOpen }) {
   const note = cited[no];
@@ -15,7 +9,7 @@ function CiteChip({ no, cited, onOpen }) {
   return <button className="cite" onClick={() => onOpen(note)}>[{no}]</button>;
 }
 
-function ObsBlock({ o, index, open, onToggle, cited, onOpenNote, onVerdict }) {
+function ObsBlock({ o, open, onToggle, cited, onOpenNote }) {
   return (
     <div className="obs-block">
       <div className="obs-block-head" onClick={onToggle}>
@@ -63,23 +57,6 @@ function ObsBlock({ o, index, open, onToggle, cited, onOpenNote, onVerdict }) {
           {o.selfcheck && <div className="selfcheck"><InlineMd text={o.selfcheck} /></div>}
         </>
       )}
-
-      <div className="verdict-bar">
-        <span className="vlabel">这条对我来说</span>
-        {['useful', 'known', 'wrong'].map((v) => (
-          <button
-            key={v}
-            className={`vbtn ${o.verdict === v ? `on-${v}` : ''}`}
-            onClick={() => onVerdict(o, v)}
-          >
-            {VERDICT_LABEL[v]}
-          </button>
-        ))}
-        {o.verdict && (
-          <button className="vbtn" onClick={() => onVerdict(o, 'clear')} title="撤销判定">撤销</button>
-        )}
-        {o.verdict_note && <span className="verdict-note">“{o.verdict_note}”</span>}
-      </div>
     </div>
   );
 }
@@ -87,7 +64,6 @@ function ObsBlock({ o, index, open, onToggle, cited, onOpenNote, onVerdict }) {
 export default function Report() {
   const { id } = useParams();
   const nav = useNavigate();
-  const toast = useToast();
   const [rep, setRep] = useState(null);
   const [err, setErr] = useState(null);
   const [openIdx, setOpenIdx] = useState(0);
@@ -97,30 +73,6 @@ export default function Report() {
 
   const load = () => api.report(id).then((r) => { setRep(r); setTitle(r.title); }).catch((e) => setErr(e.message));
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
-
-  const nextUnrated = useMemo(() => rep?.observations.find((o) => !o.verdict), [rep]);
-
-  const doVerdict = async (o, v) => {
-    try {
-      await api.verdict(o.id, v);
-      setRep((r) => ({
-        ...r,
-        observations: r.observations.map((x) => (x.id === o.id ? { ...x, verdict: v === 'clear' ? null : v } : x)),
-      }));
-      if (v !== 'clear') toast(v === 'useful' ? '记为真洞察' : v === 'known' ? '记为「早知道」，下次要求更深一层' : '记为「说错了」，同类判断以后不再出现');
-    } catch (e) { toast(e.message, 'err'); }
-  };
-
-  useEffect(() => {
-    if (!rep) return;
-    const onKey = (e) => {
-      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-      const map = { '1': 'useful', '2': 'known', '3': 'wrong' };
-      if (map[e.key] && nextUnrated) { doVerdict(nextUnrated, map[e.key]); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [rep, nextUnrated]);
 
   if (err) return <div className="page"><div className="notice">{err}</div></div>;
   if (!rep) return <div className="page empty">载入中…</div>;
@@ -141,13 +93,9 @@ export default function Report() {
         <div className="rep-meta">
           <span className="chip">{rep.windowLabel}</span>
           {rep.focusTags.map((t) => <span key={t} className="chip chip-tag">#{t}</span>)}
-          {rep.actualStart && <span>实际覆盖 {rep.actualStart} ~ {rep.actualEnd}</span>}
+          {rep.actualStart && <span>{rep.actualStart} ~ {rep.actualEnd}</span>}
           <span>·</span>
-          <span>{rep.noteCount} 条 / {rep.charCount.toLocaleString()} 字</span>
-          <span>·</span>
-          <span>第 {rep.round} 次观察，新角度 {rep.newAngles} / 重复 {rep.dupAngles}</span>
-          <span>·</span>
-          <span>引用 {rep.citationsOk} 个编号 · 原文核对 {rep.quotesOk}/{rep.quotesOk + rep.quotesBad}</span>
+          <span>{rep.noteCount} 条笔记</span>
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
             <button className="btn btn-sm" onClick={regenerate}>换范围重跑</button>
             <button className="btn btn-sm" onClick={() => window.open(`/api/reports/${id}/markdown`)}>导出 MD</button>
@@ -197,12 +145,10 @@ export default function Report() {
         <ObsBlock
           key={o.id}
           o={o}
-          index={i}
           open={openIdx === i}
           onToggle={() => setOpenIdx(openIdx === i ? -1 : i)}
           cited={cited}
           onOpenNote={setOpenNote}
-          onVerdict={doVerdict}
         />
       ))}
 
@@ -210,13 +156,6 @@ export default function Report() {
         <div className="question-box">
           <div className="lab">一个提问</div>
           <div className="q">{rep.question}</div>
-        </div>
-      )}
-
-      {rep.observations.length > 0 && (
-        <div className="small muted" style={{ marginTop: 14, textAlign: 'center' }}>
-          键盘 <span className="kbd">1</span> 没意识到 · <span className="kbd">2</span> 早知道 · <span className="kbd">3</span> 说错了
-          {nextUnrated ? `　下一条待判：观察 ${nextUnrated.seq}` : '　全部判完了'}
         </div>
       )}
 

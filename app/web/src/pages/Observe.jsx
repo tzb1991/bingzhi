@@ -1,36 +1,87 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, streamObserver } from '../api.js';
 import { useToast, Spinner } from '../ui.jsx';
 
 const WINDOWS = [
+  { spec: 'all', label: '全部笔记' },
   { spec: 'week', label: '本周' },
   { spec: '7d', label: '近 7 天' },
   { spec: 'month', label: '本月' },
   { spec: '90d', label: '近 90 天' },
-  { spec: 'all', label: '全部时间' },
 ];
+
+const RANGE_KEY = 'bingzhi.observe.range';
+
+/** 每个类别一个线条图标，和文字一样细，不用彩色插画 */
+const ICONS = {
+  决策: (
+    <>
+      <path d="M12 4.5v14.5" /><path d="M8.6 19h6.8" /><path d="M4 8.6h16" />
+      <path d="M7.3 8.6 4.2 14a3.1 3.1 0 0 0 6.2 0z" />
+      <path d="M16.7 8.6 13.6 14a3.1 3.1 0 0 0 6.2 0z" />
+    </>
+  ),
+  觉察: (
+    <>
+      <path d="M2.6 12S6.2 6.2 12 6.2 21.4 12 21.4 12 17.8 17.8 12 17.8 2.6 12 2.6 12z" />
+      <circle cx="12" cy="12" r="2.6" />
+    </>
+  ),
+  回顾: (
+    <>
+      <path d="M3.6 12a8.4 8.4 0 1 0 2.7-6.2" /><path d="M3.4 4.4V9h4.6" />
+      <path d="M12 8.1v4.3l2.9 1.7" />
+    </>
+  ),
+  灵感: (
+    <>
+      <path d="M9.3 18.4h5.4" /><path d="M10.3 21h3.4" />
+      <path d="M12 3.4a6 6 0 0 0-3.5 10.9v2.3h7v-2.3A6 6 0 0 0 12 3.4z" />
+    </>
+  ),
+};
+
+const iconOf = (cat) => ICONS[cat] || ICONS.觉察;
+
+const readSaved = () => {
+  try { return JSON.parse(localStorage.getItem(RANGE_KEY)) || {}; } catch { return {}; }
+};
 
 export default function Observe() {
   const nav = useNavigate();
   const toast = useToast();
+  const [sp] = useSearchParams();
+  const [saved] = useState(readSaved);
+
+  // 报告页「换范围重跑」会带 ?window=&tags= 过来，优先于本机记住的范围
+  const qWindow = sp.get('window') || '';
+  const qTags = (sp.get('tags') || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const qCustom = qWindow.startsWith('custom:') ? qWindow.split(':') : null;
+  const initialWin = qCustom ? 'custom' : (qWindow || saved.win || 'all');
+
   const [observers, setObservers] = useState([]);
   const [flatTags, setFlatTags] = useState([]);
-  const [obsId, setObsId] = useState('');
-  const [win, setWin] = useState('90d');
-  const [custom, setCustom] = useState({ a: '', b: '' });
-  const [tags, setTags] = useState([]);
-  const [untagged, setUntagged] = useState(false);
-  const [est, setEst] = useState(null);
-  const [running, setRunning] = useState(false);
+  const [win, setWin] = useState(initialWin);
+  const [custom, setCustom] = useState({
+    a: qCustom ? qCustom[1] : (saved.a || ''),
+    b: qCustom ? qCustom[2] : (saved.b || ''),
+  });
+  const [tags, setTags] = useState(qTags.length ? qTags : (saved.tags || []));
+  const [untagged, setUntagged] = useState(!!saved.untagged);
+  const [open, setOpen] = useState(false);
+  const [scope, setScope] = useState(null);
+  const [running, setRunning] = useState(null);
+  const [progress, setProgress] = useState(null);
   const [buf, setBuf] = useState('');
   const [err, setErr] = useState(null);
+  const popRef = useRef(null);
+  const liveRef = useRef(null);
 
   useEffect(() => {
     Promise.all([api.observers(), api.tags()]).then(([o, t]) => {
       setObservers(o.items);
       setFlatTags(t.flat);
-      if (o.items[0]) setObsId(o.items[0].id);
     });
   }, []);
 
@@ -38,160 +89,185 @@ export default function Observe() {
     ? (custom.a && custom.b ? `custom:${custom.a}:${custom.b}` : '')
     : win;
 
-  const refreshEst = useCallback(async () => {
-    if (!obsId || !windowSpec) return;
-    try {
-      const r = await api.estimate(obsId, { window: windowSpec, tags, untagged });
-      setEst(r);
-    } catch (e) { setEst(null); }
-  }, [obsId, windowSpec, tags, untagged]);
+  const tagKey = tags.join(',');
 
-  useEffect(() => { setEst(null); refreshEst(); }, [refreshEst]);
+  // 选过的范围记在本机：下次进来还是这个范围，不用每次重选
+  useEffect(() => {
+    localStorage.setItem(RANGE_KEY, JSON.stringify({ win, a: custom.a, b: custom.b, tags, untagged }));
+  }, [win, custom.a, custom.b, tagKey, untagged]);
 
-  const obs = useMemo(() => observers.find((o) => o.id === obsId), [observers, obsId]);
+  useEffect(() => {
+    if (!windowSpec) { setScope(null); return undefined; }
+    let alive = true;
+    api.scope({ window: windowSpec, tags, untagged })
+      .then((r) => { if (alive) setScope(r); })
+      .catch(() => { if (alive) setScope(null); });
+    return () => { alive = false; };
+  }, [windowSpec, tagKey, untagged]);
 
-  const pickObs = (id) => {
-    setObsId(id);
-    setTags([]);
-    setUntagged(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!popRef.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const focusText = useMemo(() => {
+    if (untagged) return '未分类的笔记';
+    if (tags.length === 1) return `#${tags[0]}`;
+    if (tags.length > 1) return `${tags.length} 个标签`;
+    return '全部笔记';
+  }, [tags, untagged]);
+
+  const start = (o) => {
+    if (running) return;
+    if (!scope) { toast('还在数这个范围有多少条，稍等一下', 'err'); return; }
+    if (scope.noteCount < o.minNotes) {
+      toast(`这个范围只有 ${scope.noteCount} 条，「${o.name}」至少要 ${o.minNotes} 条`, 'err');
+      setOpen(true);
+      return;
+    }
+    setRunning(o.id); setBuf(''); setErr(null); setProgress(null);
+    streamObserver(o.id, { window: windowSpec, tags, untagged }, {
+      meta: (m) => setProgress({ batch: 1, total: m.batches || 1 }),
+      progress: (m) => setProgress({ batch: m.batch, total: m.total }),
+      delta: (m) => setBuf((b) => b + m.text),
+      done: (m) => { setRunning(null); nav(`/reports/${m.reportId}`); },
+      error: (m) => { setRunning(null); setErr(m.message); },
+    });
+    setTimeout(() => liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 80);
   };
 
-  const run = () => {
-    if (!est || est.belowMin || est.overLimit) return;
-    setRunning(true); setBuf(''); setErr(null);
-    let reportId = null;
-    streamObserver(obsId, { window: windowSpec, tags, untagged }, {
-      meta: (m) => { reportId = m.reportId; },
-      delta: (m) => setBuf((b) => b + m.text),
-      done: (m) => {
-        setRunning(false);
-        nav(`/reports/${m.reportId}`);
-      },
-      error: (m) => {
-        setRunning(false);
-        setErr(m.message);
-        if (reportId) toast('报告未完成，已保留部分内容', 'err');
-      },
-    });
+  const toggleTag = (path) => {
+    setUntagged(false);
+    setTags((l) => (l.includes(path) ? l.filter((x) => x !== path) : [...l, path]));
   };
 
   return (
     <div className="page page-wide">
-      <div className="page-head">
-        <div className="page-title">观察台</div>
-        <div className="page-desc">选一个视角，读一段时间里的全部笔记</div>
-      </div>
+      <div className="obs-hero">
+        <h1 className="obs-title">选择任意视角，开始<em>洞察</em></h1>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginBottom: 22 }}>
-        {observers.map((o) => (
-          <div
-            key={o.id}
-            className={`obs-card ${o.id === obsId ? 'on' : ''}`}
-            onClick={() => pickObs(o.id)}
-          >
-            <span className="obs-cat">{o.category}</span>
-            <div className="obs-name">{o.name}</div>
-            <div className="obs-line">{o.oneLiner}</div>
-            {o.dataHint && <div className="small muted" style={{ marginTop: 8 }}>{o.dataHint}</div>}
-          </div>
-        ))}
-        {!observers.length && <div className="empty">还没有可用的观察器</div>}
-      </div>
+        <div className="obs-scope">
+          <span><b>{scope ? scope.noteCount : '—'}</b> 条笔记</span>
+          <span className="sep">/</span>
+          <span><b>{scope ? scope.tagCount : '—'}</b> 标签</span>
+          <span className="sep">/</span>
+          <span><b>{scope ? scope.days : '—'}</b> 天</span>
+          <button className={`scope-edit ${open ? 'on' : ''}`} onClick={() => setOpen((v) => !v)}>
+            {open ? '收起' : '修改范围'}
+          </button>
+          {scope?.actualStart && (
+            <span className="obs-span">{scope.actualStart} ~ {scope.actualEnd}</span>
+          )}
+          {running && <span className="obs-running"><Spinner dark /> 正在归纳</span>}
 
-      {obs && (
-        <div className="card" style={{ marginBottom: 18 }}>
-          <div className="field-row">
-            <span className="field-label">时间范围</span>
-            <div className="seg">
-              {WINDOWS.map((w) => (
-                <button key={w.spec} className={win === w.spec ? 'on' : ''} onClick={() => setWin(w.spec)}>{w.label}</button>
-              ))}
-              <button className={win === 'custom' ? 'on' : ''} onClick={() => setWin('custom')}>自定义</button>
-            </div>
-            {win === 'custom' && (
-              <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                <input className="input" type="date" style={{ width: 150 }} value={custom.a} onChange={(e) => setCustom({ ...custom, a: e.target.value })} />
-                <span className="muted">~</span>
-                <input className="input" type="date" style={{ width: 150 }} value={custom.b} onChange={(e) => setCustom({ ...custom, b: e.target.value })} />
-              </span>
-            )}
-          </div>
-
-          <div className="field-row" style={{ alignItems: 'flex-start' }}>
-            <span className="field-label" style={{ paddingTop: 3 }}>聚焦标签</span>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1 }}>
-              <span
-                className={`chip ${untagged ? 'chip-tag' : ''}`}
-                style={{ cursor: 'pointer' }}
-                onClick={() => { setUntagged((v) => !v); setTags([]); }}
-              >未分类</span>
-              {flatTags.map((t) => {
-                const on = tags.includes(t.path);
-                return (
-                  <span
-                    key={t.path}
-                    className={`chip ${on ? 'chip-tag' : ''}`}
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => {
-                      setUntagged(false);
-                      setTags((l) => (on ? l.filter((x) => x !== t.path) : [...l, t.path]));
-                    }}
-                  >#{t.path} <span style={{ opacity: 0.6 }}>{t.branch_count}</span></span>
-                );
-              })}
-              <span className="small muted" style={{ alignSelf: 'center' }}>不选=全部</span>
-            </div>
-          </div>
-
-          {est && (
-            <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--line-2)' }}>
-                <div className="est">
-                  <b>{est.noteCount}</b> 条 · 约 <b>{est.chars.toLocaleString()}</b> 字 · 约 <b>{est.estTokens.toLocaleString()}</b> token
+          {open && (
+            <div className="scope-pop" ref={popRef}>
+              <div className="scope-row">
+                <span className="scope-lab">时间</span>
+                <div className="seg">
+                  {WINDOWS.map((w) => (
+                    <button key={w.spec} className={win === w.spec ? 'on' : ''} onClick={() => setWin(w.spec)}>{w.label}</button>
+                  ))}
+                  <button className={win === 'custom' ? 'on' : ''} onClick={() => setWin('custom')}>自定义</button>
                 </div>
-                <div className="small muted" style={{ marginLeft: 'auto' }}>
-                  实际覆盖 {est.actualStart || '—'} ~ {est.actualEnd || '—'}
-                </div>
-                <button
-                  className="btn btn-accent"
-                  onClick={run}
-                  disabled={running || est.belowMin || est.overLimit}
-                >
-                  {running ? <><Spinner /> 生成中</> : '开始生成'}
-                </button>
               </div>
 
-              {est.belowMin && (
-                <div className="notice" style={{ marginTop: 12, marginBottom: 0 }}>
-                  <strong>这个范围只有 {est.noteCount} 条，看不出模式。</strong>
-                  「{obs.name}」至少需要 {est.minNotes} 条。换一个更大的时间范围，或者去掉标签聚焦。
+              {win === 'custom' && (
+                <div className="scope-row">
+                  <span className="scope-lab" />
+                  <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                    <input className="input" type="date" style={{ width: 148 }} value={custom.a} onChange={(e) => setCustom({ ...custom, a: e.target.value })} />
+                    <span className="muted">~</span>
+                    <input className="input" type="date" style={{ width: 148 }} value={custom.b} onChange={(e) => setCustom({ ...custom, b: e.target.value })} />
+                  </span>
                 </div>
               )}
-              {est.overLimit && (
-                <div className="notice" style={{ marginTop: 12, marginBottom: 0 }}>
-                  <strong>{est.chars.toLocaleString()} 字，超过单次分析上限 8 万字。</strong>
-                  缩小时间范围再跑（分批归纳属于下一版能力）。
+
+              <div className="scope-row" style={{ alignItems: 'flex-start' }}>
+                <span className="scope-lab" style={{ paddingTop: 4 }}>标签</span>
+                <div className="scope-tags">
+                  <span
+                    className={`chip ${untagged ? 'chip-tag' : ''}`}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => { setUntagged((v) => !v); setTags([]); }}
+                  >未分类</span>
+                  {flatTags.map((t) => {
+                    const on = tags.includes(t.path);
+                    return (
+                      <span
+                        key={t.path}
+                        className={`chip ${on ? 'chip-tag' : ''}`}
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => toggleTag(t.path)}
+                      >#{t.path}<span style={{ opacity: 0.55, marginLeft: 4 }}>{t.branch_count}</span></span>
+                    );
+                  })}
+                  <span className="small muted" style={{ alignSelf: 'center' }}>不选就是全部</span>
                 </div>
-              )}
-              {est.sameRuns > 0 && (
-                <div className="notice notice-info" style={{ marginTop: 12, marginBottom: 0 }}>
-                  这个范围已经跑过 {est.sameRuns} 次。同一批笔记能支撑的角度有限，
-                  <strong>换范围或换观察器才有新东西</strong>，重跑同一范围大概率是重复。
-                </div>
-              )}
-              {est.warnings.map((w, i) => (
-                <div key={i} className="notice" style={{ marginTop: 10, marginBottom: 0 }}>{w}</div>
-              ))}
-            </>
+              </div>
+
+              <div className="scope-foot">
+                <span className="small muted">
+                  {scope ? `这一份：${focusText} · ${scope.noteCount} 条 · ${scope.days} 天` : '这个范围还没有笔记'}
+                </span>
+                <button className="btn btn-sm btn-primary" onClick={() => setOpen(false)}>好了</button>
+              </div>
+            </div>
           )}
+        </div>
+      </div>
+
+      <div className="obs-grid">
+        {observers.map((o) => {
+          const busy = running === o.id;
+          const short = scope && scope.noteCount < o.minNotes;
+          return (
+            <button
+              key={o.id}
+              className={`obs-card ${busy ? 'busy' : ''} ${running && !busy ? 'dim' : ''} ${short ? 'short' : ''}`}
+              onClick={() => start(o)}
+              disabled={!!running}
+            >
+              <span className="obs-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  {iconOf(o.category)}
+                </svg>
+              </span>
+              <span className="obs-body">
+                <span className="obs-name">{o.name}</span>
+                <span className="obs-by">{o.category} · {o.minNotes} 条起</span>
+                <span className="obs-line">{busy ? '正在读这些笔记，归纳中…' : o.oneLiner}</span>
+              </span>
+              {busy && <span className="obs-busy"><Spinner /></span>}
+            </button>
+          );
+        })}
+        {!observers.length && <div className="empty">还没有可用的视角</div>}
+      </div>
+
+      {!running && scope && scope.noteCount === 0 && (
+        <div className="small muted" style={{ marginTop: 14 }}>
+          这个范围里没有笔记。点「修改范围」换成全部笔记，或者去掉标签聚焦。
         </div>
       )}
 
-      {err && <div className="notice"><strong>没跑成：</strong>{err}</div>}
+      {err && <div className="notice" style={{ marginTop: 16 }}><strong>没跑成：</strong>{err}</div>}
 
       {running && (
-        <div>
-          <div className="small muted" style={{ marginBottom: 8 }}>正在读笔记并归纳，首字通常 5 秒内出现…</div>
+        <div className="obs-live" ref={liveRef}>
+          <div className="obs-live-head">
+            <Spinner dark />
+            <span>正在读 {scope?.noteCount ?? ''} 条笔记（{focusText}）
+              {progress && progress.total > 1 ? ` · 第 ${progress.batch}/${progress.total} 批` : ''}
+              ，边读边写，首段通常十几秒</span>
+          </div>
           <div className="streaming blink">{buf || '…'}</div>
         </div>
       )}

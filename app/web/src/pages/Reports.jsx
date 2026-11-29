@@ -26,14 +26,7 @@ export default function Reports() {
       <div className="page-head">
         <div className="page-title">报告</div>
         <div className="page-desc">
-          {quality && quality.items.length > 0 && (() => {
-            const t = quality.items.reduce((a, b) => ({
-              useful: a.useful + (b.useful || 0), rated: a.rated + (b.rated || 0),
-            }), { useful: 0, rated: 0 });
-            return t.rated
-              ? `新信息率 ${Math.round((t.useful / t.rated) * 100)}%（${t.useful}/${t.rated} 条已判定）· 累计 ${quality.angles} 个角度`
-              : `已积累 ${quality.angles} 个角度，还没有判定，新信息率暂时为空`;
-          })()}
+          {quality ? `已积累 ${quality.angles} 个角度` : ''}
         </div>
         <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => nav('/observe')}>新观察</button>
       </div>
@@ -62,8 +55,7 @@ export default function Reports() {
             <span className="small muted" style={{ marginLeft: 'auto' }}>{(r.createdAt || '').slice(0, 16)}</span>
           </div>
           <div className="small muted">
-            {r.noteCount} 条笔记 · {r.observations.length} 组观察 · 新角度 {r.newAngles}/重复 {r.dupAngles}
-            {r.observations.filter((o) => o.verdict === 'useful').length > 0 && ` · 真洞察 ${r.observations.filter((o) => o.verdict === 'useful').length}`}
+            {r.noteCount} 条笔记 · {r.observations.length} 组观察
           </div>
           {r.observations[0]?.conclusion && (
             <div style={{ marginTop: 8, fontSize: 13.5, color: 'var(--ink-2)' }}>

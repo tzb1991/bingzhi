@@ -9,7 +9,7 @@ import db, {
 import { IMAGE_DIR, PRODUCT_NAME, TRASH_DAYS, APP_ROOT } from './config.js';
 import { normalizeUserBody, htmlToText, parseObservations } from './text.js';
 import { parsePackage, importPackage, rollbackBatch } from './flomo.js';
-import { listObservers, estimate, runObserver, translateNote, loadObserver, resolveWindow, fetchNotes } from './observers.js';
+import { listObservers, runObserver, translateNote, scopeOf } from './observers.js';
 import { testConnection } from './deepseek.js';
 
 /* ---------- 小工具 ---------- */
@@ -233,12 +233,11 @@ function updateNote(id, payload) {
 /* ---------- 报告 ---------- */
 
 function reportOut(row, withMarkdown = false) {
-  const obs = db.prepare('SELECT id,seq,title,angle_key,conclusion,evidence,counter,counter_note,selfcheck,verdict,verdict_note FROM observations WHERE report_id=? ORDER BY seq').all(row.id)
+  const obs = db.prepare('SELECT id,seq,title,angle_key,conclusion,evidence,counter,counter_note,selfcheck FROM observations WHERE report_id=? ORDER BY seq').all(row.id)
     .map((o) => ({
       ...o,
       evidence: JSON.parse(o.evidence || '[]'),
       counter: JSON.parse(o.counter || '[]'),
-      verdictNote: o.verdict_note,
     }));
 
   // 「## 一个提问」段不在结构化观察里，从原始输出里单独取出来
@@ -484,12 +483,11 @@ export async function handleApi(req, res, url) {
     return json(res, { items: listObservers().filter((o) => o.ready), counts: counts() });
   }
 
-  mm = m(/^\/observers\/([\w-]+)\/estimate$/);
-  if (mm && method === 'POST') {
+  // 只有范围、不绑观察器：观察台标题那行数字 + 点卡片前的最小条数判断
+  if (p === '/observe/scope' && method === 'POST') {
     const body = await readJson(req);
-    return json(res, estimate({
-      observerId: mm[1],
-      windowSpec: body.window || undefined,
+    return json(res, scopeOf({
+      windowSpec: body.window || 'all',
       tags: body.tags || [],
       untagged: !!body.untagged,
     }));
@@ -575,33 +573,8 @@ export async function handleApi(req, res, url) {
     return res.end(row.markdown || '');
   }
 
-  /* --- 打分 --- */
-  mm = m(/^\/observations\/([\w-]+)\/verdict$/);
-  if (mm && method === 'POST') {
-    const { verdict, note = '' } = await readJson(req);
-    const allowed = ['useful', 'known', 'wrong', 'clear'];
-    if (!allowed.includes(verdict)) throw new HttpError(400, '非法判定');
-    if (verdict === 'clear') {
-      db.prepare('UPDATE observations SET verdict=NULL,verdict_note=NULL,verdict_at=NULL,verdict_by=NULL WHERE id=?').run(mm[1]);
-    } else {
-      db.prepare('UPDATE observations SET verdict=?,verdict_note=?,verdict_at=?,verdict_by=? WHERE id=?')
-        .run(verdict, String(note).slice(0, 300), now(), 'user', mm[1]);
-    }
-    return json(res, { ok: true });
-  }
-
   if (p === '/quality' && method === 'GET') {
-    const rows = db.prepare(`SELECT observer_id,
-        COUNT(*) total,
-        SUM(verdict IS NULL) unrated,
-        SUM(verdict='useful') useful,
-        SUM(verdict='known') known,
-        SUM(verdict='wrong') wrong
-      FROM observations GROUP BY observer_id`).all();
-    const items = rows.map((r) => {
-      const rated = (r.useful || 0) + (r.known || 0) + (r.wrong || 0);
-      return { ...r, rated, usefulRate: rated ? Math.round((r.useful / rated) * 100) : null, wrongRate: rated ? Math.round((r.wrong / rated) * 100) : null };
-    });
+    const items = db.prepare('SELECT observer_id, COUNT(*) total FROM observations GROUP BY observer_id').all();
     const angles = db.prepare("SELECT COUNT(DISTINCT angle_key) c FROM observations WHERE angle_key<>''").get().c;
     return json(res, { items, angles });
   }
