@@ -28,13 +28,16 @@ const MIME = {
 
 function serveFile(res, filePath) {
   const ext = path.extname(filePath).toLowerCase();
-  const stat = fs.statSync(filePath);
+  // 先读成功再写响应头：读文件失败会落到外层 catch 里正常回 500，
+  // 不会「头已发出又写一次头」把整个进程带崩（ERR_HTTP_HEADERS_SENT）。
+  // 静态资源和笔记图片都很小，一次性读进内存比流式 pipe 更稳。
+  const buf = fs.readFileSync(filePath);
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Content-Length': stat.size,
+    'Content-Length': buf.length,
     'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=3600',
   });
-  fs.createReadStream(filePath).pipe(res);
+  res.end(buf);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -80,6 +83,13 @@ const server = http.createServer(async (req, res) => {
     }
     return serveFile(res, filePath);
   } catch (e) {
+    // 头已经发出去了就别再 writeHead：否则一个请求的错误会抛
+    // ERR_HTTP_HEADERS_SENT 直接终止进程，整站跟着一起挂。
+    if (res.headersSent) {
+      console.error('[api error]', req.method, url.pathname, e);
+      if (!res.writableEnded) res.end();
+      return;
+    }
     const status = e instanceof HttpError ? e.status : 500;
     if (e instanceof HttpError) {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
