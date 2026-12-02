@@ -64,7 +64,7 @@ export default function Setup() {
     <div className="page" style={{ maxWidth: 620, paddingTop: 60 }}>
       <div style={{ marginBottom: 30 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-          <img className="brand-mark" src="/icons/icon-192.png" alt="冰知" style={{ width: 30, height: 30, borderRadius: 9 }} />
+          <img className="brand-mark" src="/icons/icon-192.png?v=2" alt="冰知" style={{ width: 30, height: 30, borderRadius: 9 }} />
           <span style={{ fontSize: 22, fontWeight: 650 }}>冰知</span>
         </div>
         <div className="muted">三步就能用起来。第三件才是重点：让 AI 读一遍你的笔记。</div>

@@ -98,13 +98,17 @@ export function segmentsOf(text) {
       while (j < src.length && !/[\s#]/.test(src[j])) j += 1;
       if (j > i + 1) { out.push({ t: src.slice(i, j), c: 'tag' }); i = j; lineStart = false; continue; }
     }
-    // 空白：全角空格、以及行尾那串——它们占位置却不显形，光标会看起来「飘」在字外
+    // 空白：只标「夹在正文中间的全角空格」——它是真陷阱（看不见却占一个字宽）。
+    // 行首/行尾的空白一律不标：保存时本来就会清掉行尾空白，标出来反而在
+    // 自动换行时变成下一行行首的一个灰块，看着像凭空多敲了一个字符。
     if (/[ \t\u00a0\u3000]/.test(ch)) {
       let j = i + 1;
       while (j < src.length && /[ \t\u00a0\u3000]/.test(src[j])) j += 1;
       const run = src.slice(i, j);
+      const atLineStart = i === 0 || src[i - 1] === '\n';
       const atLineEnd = j >= src.length || src[j] === '\n';
-      out.push({ t: run, c: run.includes('\u3000') || atLineEnd ? 'sp' : '' });
+      const wide = run.includes('\u3000') || run.includes('\u00a0');
+      out.push({ t: run, c: wide && !atLineStart && !atLineEnd ? 'sp' : '' });
       i = j;
       lineStart = false;
       continue;

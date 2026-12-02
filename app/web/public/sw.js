@@ -4,7 +4,7 @@
  * 笔记数据一律走网络（/api 完全不拦），所以离线时能看到的只是界面壳，
  * 内容会提示连不上 —— 这是有意的，宁可说清楚，也不要拿旧数据骗人。
  */
-const CACHE = 'bingzhi-shell-v1';
+const CACHE = 'bingzhi-shell-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

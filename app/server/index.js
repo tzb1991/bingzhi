@@ -70,6 +70,12 @@ const MIME = {
 
 function serveFile(res, filePath) {
   const ext = path.extname(filePath).toLowerCase();
+  // dist/assets/ 下的文件名带内容哈希，改了就换名字，可以放心长缓存；
+  // 其余（favicon、manifest、sw.js、icons/）文件名是固定的，必须每次回源校验，
+  // 否则换完图标浏览器还拿一小时前的旧图（图标「没变」就是这么来的）。
+  const rel = path.relative(WEB_DIST, filePath).split(path.sep).join('/');
+  const hashed = rel.startsWith('assets/');
+  const cache = ext === '.html' ? 'no-store' : hashed ? 'public, max-age=31536000, immutable' : 'no-cache';
   // 先读成功再写响应头：读文件失败会落到外层 catch 里正常回 500，
   // 不会「头已发出又写一次头」把整个进程带崩（ERR_HTTP_HEADERS_SENT）。
   // 静态资源和笔记图片都很小，一次性读进内存比流式 pipe 更稳。
@@ -77,7 +83,7 @@ function serveFile(res, filePath) {
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Length': buf.length,
-    'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=3600',
+    'Cache-Control': cache,
   });
   res.end(buf);
 }
