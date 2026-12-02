@@ -4,9 +4,30 @@
 
 ## 怎么跑
 
-**双击项目根目录的 `启动冰知.app`**（macOS）。它构建界面、起服务、开 http://127.0.0.1:8787，然后一直跑着——从 Dock 退出它即停止。日志在 `/tmp/bingzhi-app.log`。首次需先 `cd app && npm install`。
+**第一次：双击项目根目录的 `安装常驻.command`。** 它构建界面，并把冰知装成常驻服务——开机自启、进程挂了 5 秒内自动拉起、关掉终端和浏览器都不影响。
 
-命令行的等价做法：双击 `bingzhi.command`（或直接在终端 `./bingzhi.command`），行为一样但会留一个终端窗口。
+**之后：双击 `bingzhi.command`（或 `启动冰知.app`）打开界面。** 已经在跑就直接开浏览器，不会重复起进程。
+
+常驻服务的日常操作：
+
+```bash
+cd app
+./tools/service.sh status     # 跑没跑、跑多久、库里多少条
+./tools/service.sh restart    # 改完代码重启（前端先 npm run build）
+./tools/service.sh logs       # 今天的应用日志 + 守护进程日志
+./tools/service.sh stop       # 临时停掉
+./tools/service.sh uninstall  # 卸掉守护进程，回到手动启动
+```
+
+日志在 `app/data/logs/`：`bingzhi-YYYY-MM-DD.log` 是应用日志（保留 7 天），`daemon.log` 是守护进程的启停记录。`http://127.0.0.1:8787/api/health` 直接看服务活着没有。
+
+## 手机上用
+
+界面已适配窄屏（≤ 820px 左侧菜单变抽屉），并带 PWA 配置，可以「添加到主屏幕」全屏运行。
+
+1. 电脑上「设置 → 手机访问」勾选允许局域网访问（**立刻生效，不用重启**）
+2. 设置页会显示手机要输的地址，如 `http://192.168.2.37:8787`
+3. 手机浏览器打开 → 分享 → 添加到主屏幕
 
 命令行也可以：
 

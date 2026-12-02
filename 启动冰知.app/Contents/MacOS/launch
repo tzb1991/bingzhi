@@ -1,6 +1,10 @@
 #!/bin/bash
-# 双击启动「冰知」。这个 App 会一直运行到你从 Dock 退出它为止（退出即停止服务）。
-# 日志：/tmp/bingzhi-app.log，出问题先看它。
+# 双击打开「冰知」。
+#
+# 服务由常驻守护托管（装过之后开机自启、崩了自动回来），所以这个 App
+# 只负责「确保它在跑 + 打开界面」。没装守护进程时退回前台运行，
+# 那种情况下从 Dock 退出它就是停止服务。
+# 日志：/tmp/bingzhi-app.log
 
 set -u
 
@@ -20,8 +24,9 @@ log "启动：$BUNDLE"
 
 cd "$APP_DIR" || { alert "找不到 app 目录：$APP_DIR"; exit 1; }
 
-# 从 Finder 启动时 PATH 很干净，要把 node 找出来（含 WorkBuddy 自带的 node）
+# 从 Finder 启动时 PATH 很干净，要把 node 找出来（含 nvm 和 WorkBuddy 自带的 node）
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+for d in "$HOME"/.nvm/versions/node/*/bin; do [ -x "$d/node" ] && PATH="$d:$PATH"; done
 NODE="$(command -v node 2>/dev/null || true)"
 if [ -z "$NODE" ]; then
   NODE="$(ls -1 "$HOME"/.workbuddy/binaries/node/versions/*/bin/node 2>/dev/null | tail -1)"
@@ -51,6 +56,25 @@ if ! "$NODE" node_modules/vite/bin/vite.js build >>"$LOG" 2>&1; then
   exit 1
 fi
 
+# 优先交给常驻服务：这样即使这个 App 被关掉，服务也还在
+if ./tools/service.sh start 2>/dev/null | grep -q "已启动"; then
+  log "常驻服务已启动"
+  open "http://127.0.0.1:$PORT"
+  exit 0
+fi
+if ./tools/service.sh install 2>/dev/null | grep -q "已装好"; then
+  log "已安装常驻服务并启动"
+  open "http://127.0.0.1:$PORT"
+  exit 0
+fi
+
+# 守护进程装不上（系统限制）：退回前台运行，崩溃时循环重启
+log "常驻方式不可用，前台运行"
 open "http://127.0.0.1:$PORT"
-log "启动服务…"
-exec "$NODE" server/index.js >>"$LOG" 2>&1
+while true; do
+  "$NODE" server/index.js >>"$LOG" 2>&1
+  code=$?
+  [ $code -eq 0 ] && break
+  log "服务异常退出（$code），2 秒后重启"
+  sleep 2
+done

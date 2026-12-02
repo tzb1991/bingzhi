@@ -758,3 +758,132 @@ button.chain-toggle:hover { color: var(--accent-2); background: #fff; }
   border-radius: 5px; padding: 0 5px; font-size: 11px; color: var(--ink-2); background: #fbfdfe;
   font-family: ui-monospace, SFMono-Regular, monospace;
 }
+
+/* ---------- 出错兜底（白屏 → 能看懂的一页） ---------- */
+.crash {
+  position: fixed; inset: 0; display: grid; place-items: center;
+  background: var(--bg); padding: 24px; overflow: auto;
+}
+.crash-inner { max-width: 520px; width: 100%; }
+.crash h2 { font-size: 19px; margin: 0 0 8px; }
+.crash p { color: var(--ink-2); margin: 0 0 14px; font-size: 14px; }
+.crash pre {
+  background: #fff; border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px 14px; font-size: 12px; line-height: 1.6; color: var(--ink-2);
+  max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, monospace; margin: 0 0 16px;
+}
+.crash-acts { display: flex; gap: 10px; }
+
+.boot-error { padding: 64px 28px; max-width: 560px; }
+.boot-error h2 { font-size: 20px; margin: 0 0 10px; }
+.boot-error p { color: var(--ink-2); font-size: 14px; margin: 0 0 16px; line-height: 1.7; }
+.boot-acts { margin-bottom: 18px; }
+.boot-hint { font-size: 12.5px; color: var(--ink-3); }
+
+/* 设置页里给手机照抄的地址 */
+.lan-urls {
+  margin-top: 12px; padding: 10px 12px;
+  background: #f7fafc; border: 1px solid var(--line-2); border-radius: 9px;
+}
+.lan-urls-label { font-size: 12px; color: var(--ink-3); margin-bottom: 5px; }
+.lan-url {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 13.5px; color: var(--accent-2); line-height: 1.95;
+  user-select: all; word-break: break-all;
+}
+
+/* ==================================================================
+   窄屏（手机）
+   桌面是「左侧固定菜单 + 右侧内容」。手机放不下 248px 的侧栏，
+   于是菜单变成抽屉，顶上给一条 48px 的栏来叫出它。
+   ================================================================== */
+.mobile-bar { display: none; }
+.side-close { display: none; }
+
+@media (max-width: 820px) {
+  /* 手机浏览器地址栏会伸缩，100dvh 才不会被它撑出空白 */
+  .app { flex-direction: column; height: 100dvh; }
+
+  .mobile-bar {
+    display: flex; align-items: center; gap: 6px;
+    flex: 0 0 auto;
+    padding: env(safe-area-inset-top) 8px 0 4px;
+    height: calc(48px + env(safe-area-inset-top));
+    background: var(--navy); color: #fff;
+    position: relative; z-index: 50;
+  }
+  .mbar-btn {
+    width: 40px; height: 40px; border: 0; background: none; color: #d7e4ee;
+    display: grid; place-items: center; border-radius: 10px; flex: 0 0 auto;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mbar-btn:active { background: rgba(255, 255, 255, 0.13); }
+  .mbar-title { font-size: 16px; font-weight: 650; letter-spacing: 0.02em; }
+  .mbar-side { width: 40px; margin-left: auto; }
+
+  /* 侧栏 = 抽屉，默认在屏幕外 */
+  .sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0;
+    width: 272px; flex: none; z-index: 61;
+    transform: translateX(-100%);
+    transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+    padding-top: calc(12px + env(safe-area-inset-top));
+    box-shadow: 8px 0 40px -20px rgba(0, 0, 0, 0.55);
+  }
+  .sidebar.open { transform: none; }
+  .brand-sub { display: none; }
+  .side-close {
+    display: grid; place-items: center;
+    margin-left: auto; width: 30px; height: 30px;
+    border: 0; background: rgba(255, 255, 255, 0.07); color: #a9c0d2;
+    border-radius: 9px; font-size: 13px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .side-close:active { background: rgba(255, 255, 255, 0.15); }
+
+  .nav-mask {
+    position: fixed; inset: 0; z-index: 60;
+    background: rgba(14, 36, 56, 0.46);
+    animation: fade 0.16s ease;
+  }
+
+  .main { flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; }
+
+  .page { max-width: none; padding: 12px 14px calc(80px + env(safe-area-inset-bottom)); }
+  .composer-dock { margin: -12px -14px 16px; padding: 12px 14px 0; }
+
+  /* iOS 的规矩：输入框字号小于 16px，一聚焦就整页放大。
+     高亮层必须跟 textarea 同字号，否则字会错位。 */
+  .composer textarea { font-size: 16px; }
+  .composer-ghost { font-size: 16px; }
+  .editor { font-size: 16px; }
+
+  /* 弹窗在手机上贴底铺满，别留一圈灰边挤着内容 */
+  .modal-layer { padding: 0; align-items: flex-end; }
+  .modal, .modal-sm {
+    width: 100%; max-height: 92dvh;
+    border-radius: 16px 16px 0 0;
+  }
+  .modal-layer.confirm { align-items: center; padding: 20px; }
+  .modal-layer.confirm .modal { border-radius: 16px; max-height: 80dvh; }
+  .modal-foot { padding-bottom: calc(11px + env(safe-area-inset-bottom)); }
+
+  .drawer { width: 100%; max-width: none; }
+
+  .toasts { bottom: calc(18px + env(safe-area-inset-bottom)); }
+
+  /* 触屏没有 hover：三点菜单不能靠悬停才显形 */
+  .note-menu-btn { opacity: 0.55; }
+
+  /* 手机上没有 ⌘ 键，键盘提示只会占地方 */
+  .composer-bar .hint { display: none; }
+
+  /* 手指比鼠标粗，行高和热区都放宽一点 */
+  .side-item { padding-top: 8px; padding-bottom: 8px; font-size: 14.5px; }
+  .tag-row { padding-top: 7px; padding-bottom: 7px; }
+  .tag-caret { width: 20px; height: 22px; }
+  .btn { padding: 8px 14px; }
+}
+
+

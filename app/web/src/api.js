@@ -1,15 +1,25 @@
 const base = '/api';
 
 async function req(path, { method = 'GET', body } = {}) {
-  const r = await fetch(base + path, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let r;
+  try {
+    r = await fetch(base + path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    // 服务没起来（或中途停了）时浏览器只会抛一句 Failed to fetch，
+    // 对用户等于没说。这里换成能照着做的动作。
+    throw new Error('连不上服务。双击「冰知」图标即可恢复，数据都在。');
+  }
   const text = await r.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
-  if (!r.ok) throw new Error(data?.error || `请求失败（${r.status}）`);
+  if (!r.ok) {
+    const hint = r.status === 502 || r.status === 504 ? '（服务正在重启，稍等一下再试）' : '';
+    throw new Error((data?.error || `请求失败（${r.status}）`) + hint);
+  }
   return data;
 }
 

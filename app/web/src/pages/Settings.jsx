@@ -79,16 +79,26 @@ export default function Settings() {
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <div className="form-label">局域网访问</div>
+        <div className="form-label">手机访问</div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
           <input
             type="checkbox"
             checked={lan}
             onChange={(e) => { setLan(e.target.checked); save({ lanAccess: e.target.checked }); }}
           />
-          允许同一 WiFi 下的手机打开（关闭时只监听本机 127.0.0.1）
+          允许同一 WiFi 下的手机打开
         </label>
-        <div className="form-hint">改完需要重启服务才生效：终端里 Ctrl+C，再运行 npm start。</div>
+        <div className="form-hint">
+          打开后立刻生效，不用重启。关掉时只有这台电脑能访问。
+        </div>
+        {lan && s.lanUrls?.length > 0 && (
+          <div className="lan-urls">
+            <div className="lan-urls-label">手机浏览器里输入：</div>
+            {s.lanUrls.map((u) => (
+              <div key={u} className="lan-url">{u}</div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>

@@ -11,7 +11,7 @@ import Trash from './pages/Trash.jsx';
 import Settings from './pages/Settings.jsx';
 import Setup from './pages/Setup.jsx';
 
-const AppCtx = createContext({ boot: null, refresh: () => {} });
+const AppCtx = createContext({ boot: null, refresh: () => {}, bootError: null });
 export const useApp = () => useContext(AppCtx);
 
 function TagNode({ node, level, current, onPick }) {
@@ -54,7 +54,7 @@ function TagNode({ node, level, current, onPick }) {
   );
 }
 
-function Sidebar() {
+function Sidebar({ open, onClose }) {
   const { boot } = useApp();
   const nav = useNavigate();
   const loc = useLocation();
@@ -95,17 +95,25 @@ function Sidebar() {
 
   const pick = (path) => { nav(`/?tag=${encodeURIComponent(path)}`); };
 
+  // 手机上侧栏是抽屉：点某个入口就该收起来，回去看内容。
+  // 只有展开/收起子标签的箭头不算「离开」，不关。
+  const onInnerClick = (e) => {
+    if (e.target.closest('.tag-caret')) return;
+    if (e.target.closest('.side-item') || e.target.closest('.tag-row')) onClose?.();
+  };
+
   return (
-    <nav className="sidebar">
+    <nav className={`sidebar ${open ? 'open' : ''}`}>
       <div className="brand">
         <div className="brand-mark">冰</div>
         <div className="brand-name">冰知</div>
         <div className="brand-sub">v1</div>
+        <button className="side-close" onClick={onClose} aria-label="收起菜单">✕</button>
       </div>
 
       <div className="side-wrap">
         <div className="side-scroll" ref={scrollRef} onScroll={measure}>
-          <div className="side-inner" ref={innerRef}>
+          <div className="side-inner" ref={innerRef} onClick={onInnerClick}>
             <NavLink to="/" end className={({ isActive }) => `side-item ${isActive && !params.get('tag') && !untagged ? 'active' : ''}`}>
               <span>全部笔记</span>
               <span className="cnt">{boot?.counts?.notes ?? ''}</span>
@@ -153,8 +161,20 @@ function Sidebar() {
 }
 
 function Gate({ children }) {
-  const { boot } = useApp();
+  const { boot, bootError, refresh } = useApp();
   const loc = useLocation();
+  if (bootError && !boot) {
+    return (
+      <div className="boot-error">
+        <h2>连不上冰知</h2>
+        <p>{bootError}</p>
+        <div className="boot-acts">
+          <button className="btn btn-primary" onClick={refresh}>重试</button>
+        </div>
+        <p className="boot-hint">还是不行就看日志：app/data/logs/ 下今天的文件。</p>
+      </div>
+    );
+  }
   if (!boot) return <div className="empty">载入中…</div>;
   if (!boot.hasKey && loc.pathname !== '/setup') return <Navigate to="/setup" replace />;
   return children;
@@ -162,18 +182,59 @@ function Gate({ children }) {
 
 export default function App() {
   const [boot, setBoot] = useState(null);
+  const [bootError, setBootError] = useState(null);
+  const [navOpen, setNavOpen] = useState(false);
+  const triesRef = useRef(0);
+  const loc = useLocation();
+
+  // 换页就收起抽屉，避免返回时侧栏还压在内容上
+  useEffect(() => { setNavOpen(false); }, [loc.pathname, loc.search]);
 
   const refresh = useCallback(async () => {
-    try { setBoot(await api.bootstrap()); } catch (e) { console.error(e); }
+    setBootError(null);
+    triesRef.current = 0;
+    try {
+      setBoot(await api.bootstrap());
+    } catch (e) {
+      setBootError(e.message);
+    }
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  // 首屏：服务可能正在重启（守护进程拉起要一两秒），自动重试几次，
+  // 别让人第一次看到的就是「连不上」。
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const d = await api.bootstrap();
+        if (alive) { setBoot(d); setBootError(null); }
+      } catch (e) {
+        if (!alive) return;
+        triesRef.current += 1;
+        if (triesRef.current < 4) setTimeout(tick, 1200);
+        else setBootError(e.message);
+      }
+    };
+    tick();
+    return () => { alive = false; };
+  }, []);
 
   return (
     <ToastHost>
-      <AppCtx.Provider value={{ boot, refresh }}>
+      <AppCtx.Provider value={{ boot, refresh, bootError }}>
         <div className="app">
-          <Sidebar />
+          {/* 只在窄屏出现的顶栏。桌面布局靠左侧固定侧栏，没有这一条 */}
+          <header className="mobile-bar">
+            <button className="mbar-btn" onClick={() => setNavOpen(true)} aria-label="打开菜单">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+              </svg>
+            </button>
+            <div className="mbar-title">冰知</div>
+            <div className="mbar-side" />
+          </header>
+          {navOpen && <div className="nav-mask" onClick={() => setNavOpen(false)} />}
+          <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
           <div className="main">
             <Routes>
               <Route path="/setup" element={<Setup />} />

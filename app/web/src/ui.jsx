@@ -45,6 +45,43 @@ export function SafeHtml({ html, className }) {
   return <div className={className} dangerouslySetInnerHTML={{ __html: clean }} />;
 }
 
+/* ---------- 兜底：界面渲染出错不变成白屏 ---------- *
+ * React 的默认行为是整棵树卸载、页面全白，用户只能以为「崩了」。
+ * 这里把它接住，给出「数据没丢 + 刷新」的出口。
+ */
+export class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { err: null };
+  }
+
+  static getDerivedStateFromError(err) {
+    return { err };
+  }
+
+  componentDidCatch(err, info) {
+    console.error('[ui] 渲染出错', err, info?.componentStack);
+  }
+
+  render() {
+    if (!this.state.err) return this.props.children;
+    const msg = String(this.state.err?.message || this.state.err);
+    return (
+      <div className="crash">
+        <div className="crash-inner">
+          <h2>界面出了点问题</h2>
+          <p>笔记都在库里，没有丢。刷新一下通常就好了。</p>
+          <pre>{msg}</pre>
+          <div className="crash-acts">
+            <button className="btn btn-primary" onClick={() => window.location.reload()}>刷新页面</button>
+            <button className="btn" onClick={() => this.setState({ err: null })}>回到界面</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
+
 /* ---------- spinner ---------- */
 export const Spinner = ({ dark }) => <span className={`spin ${dark ? 'dark' : ''}`} />;
 

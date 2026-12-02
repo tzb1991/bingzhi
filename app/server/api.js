@@ -1,12 +1,13 @@
 /** HTTP API 路由（零框架，纯 node:http 分发） */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import db, {
   uid, now, counts, tagTree, tagStats, apiKey, modelName, getSetting, setSetting,
   allSettings, hardDeleteNote, purgeOldTrash,
 } from './db.js';
-import { IMAGE_DIR, PRODUCT_NAME, TRASH_DAYS, APP_ROOT } from './config.js';
+import { IMAGE_DIR, PRODUCT_NAME, TRASH_DAYS, APP_ROOT, PORT } from './config.js';
 import { normalizeUserBody, htmlToText, parseObservations } from './text.js';
 import { parsePackage, importPackage, rollbackBatch } from './flomo.js';
 import { listObservers, runObserver, translateNote, scopeOf } from './observers.js';
@@ -587,6 +588,16 @@ export async function handleApi(req, res, url) {
       keyMasked: apiKey() ? apiKey().slice(0, 6) + '••••' + apiKey().slice(-4) : '',
       model: modelName(),
       lanAccess: s.lan_access === '1',
+      // 手机上直接照着输的地址，省得自己在电脑上翻 IP
+      lanUrls: (() => {
+        const out = [];
+        for (const list of Object.values(os.networkInterfaces())) {
+          for (const n of list || []) {
+            if (n.family === 'IPv4' && !n.internal) out.push(`http://${n.address}:${PORT}`);
+          }
+        }
+        return out;
+      })(),
       product: PRODUCT_NAME,
       counts: counts(),
       trashDays: TRASH_DAYS,
@@ -597,7 +608,8 @@ export async function handleApi(req, res, url) {
     if (body.apiKey !== undefined) setSetting('deepseek_api_key', String(body.apiKey).trim());
     if (body.model) setSetting('model', body.model);
     if (body.lanAccess !== undefined) setSetting('lan_access', body.lanAccess ? '1' : '0');
-    return json(res, { ok: true, restartHint: body.lanAccess !== undefined });
+    // 局域网开关逐请求现判，改完立刻生效，不用重启
+    return json(res, { ok: true });
   }
   if (p === '/settings/test' && method === 'POST') {
     const body = await readJson(req);
