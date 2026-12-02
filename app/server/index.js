@@ -256,6 +256,6 @@ server.listen(PORT, host, () => {
   console.log(`  日志：${logPath()}`);
   console.log(`${line}\n按 Ctrl+C 停止\n`);
 
-  // 每天备份一次到 ~/Documents/冰知备份，失败只记一行，不影响使用
+  // 每天备份一次到项目根下的 备份/，失败只记一行，不影响使用
   backupOnceDaily().catch((e) => log.error(`备份失败：${e.message}`));
 });

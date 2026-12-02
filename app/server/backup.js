@@ -1,12 +1,18 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { db } from './db.js';
-import { DATA_DIR, IMAGE_DIR } from './config.js';
+import { APP_ROOT, DATA_DIR, IMAGE_DIR } from './config.js';
 
-/** 备份根目录：~/Documents/冰知备份。只在这个目录里增删，不碰别处。 */
-export const BACKUP_ROOT = path.join(os.homedir(), 'Documents', '冰知备份');
+/**
+ * 备份根目录：项目根下的 备份/。
+ * 跟项目放在一起，整个目录搬走备份也跟着走，不会散落在 Documents 里。
+ * 想放到外置硬盘或网盘，用 BINGZHI_BACKUP_DIR 指过去即可。
+ * 只在这个目录里增删，不碰别处。
+ */
+export const BACKUP_ROOT = process.env.BINGZHI_BACKUP_DIR
+  ? path.resolve(process.env.BINGZHI_BACKUP_DIR)
+  : path.join(path.resolve(APP_ROOT, '..'), '备份');
 const KEEP_DAYS = 7;
 const NAME_RE = /^bingzhi-\d{4}-\d{2}-\d{2}$/;
 
