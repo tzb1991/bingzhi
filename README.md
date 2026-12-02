@@ -50,6 +50,8 @@ cd app
 ./tools/service.sh uninstall # 卸掉守护进程，回到手动启动
 ```
 
+**改了代码想立刻看到效果**：双击根目录的 **`自动重启.command`**，它盯着 `server/`、`web/src/`、`web/public/`、`observers/`，保存即重建并重启；构建失败就保持原样不动。关掉窗口只停监听，服务照常跑。
+
 出问题时，日志在 `app/data/logs/`：`bingzhi-YYYY-MM-DD.log` 是应用日志，`daemon.log` 是守护进程的启动记录。`http://127.0.0.1:8787/api/health` 能直接看到服务是否活着。
 
 首次打开后填一个 DeepSeek API Key（在 [platform.deepseek.com](https://platform.deepseek.com) 创建，格式 `sk-` 开头）。Key 只存进本机数据库。

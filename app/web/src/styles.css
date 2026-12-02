@@ -54,11 +54,13 @@ input, textarea, select { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 9px;
   padding: 0 20px clamp(10px, 2.2vh, 18px);
 }
+/* 品牌标识就是应用图标本身（水獭），所以直接裁成圆角方块，不再画渐变底 */
 .brand-mark {
   width: 26px; height: 26px; border-radius: 8px;
-  background: linear-gradient(135deg, var(--accent), #4de3c8);
-  display: grid; place-items: center;
-  color: var(--navy); font-weight: 800; font-size: 14px;
+  object-fit: cover; display: block;
+  background: #f2ece4;
+  /* 深色侧栏上给图标一圈极淡的描边，避免奶油底浮起来没有边界 */
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .brand-name { color: #fff; font-weight: 650; letter-spacing: 0.02em; font-size: 16px; }
 .brand-sub { font-size: 11px; color: #6f8899; margin-left: auto; }

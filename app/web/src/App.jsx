@@ -105,7 +105,7 @@ function Sidebar({ open, onClose }) {
   return (
     <nav className={`sidebar ${open ? 'open' : ''}`}>
       <div className="brand">
-        <div className="brand-mark">冰</div>
+        <img className="brand-mark" src="/icons/icon-192.png" alt="冰知" />
         <div className="brand-name">冰知</div>
         <div className="brand-sub">v1</div>
         <button className="side-close" onClick={onClose} aria-label="收起菜单">✕</button>

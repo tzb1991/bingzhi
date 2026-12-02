@@ -66,6 +66,10 @@ app/
 │   ├── registry.json       全部 13 个观察器的登记表（enabled 决定是否出现）
 │   ├── decision-dilemma.json   纠结清单（启用）
 │   └── emotion-triggers.json   情绪触发源（启用）
+├── tools/                  运维脚本
+│   ├── run.sh              launchd 实际执行的入口（动态找 node）
+│   ├── service.sh          守护进程的 install / start / stop / restart / status / logs
+│   └── watch.js            监听源码改动，自动 build + kickstart 重启
 ├── web/                    前端（React + Vite）
 │   └── src/
 │       ├── App.jsx         外壳 + 侧栏（全部/未分类/标签树/观察台/报告…）

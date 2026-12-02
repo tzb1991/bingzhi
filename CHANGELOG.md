@@ -4,6 +4,20 @@
 
 ## 2026-12-02
 
+**品牌换成水獭图标**
+
+- 变更 应用图标换成新主视觉（水獭 + 蓝围巾）：`web/public/icons/` 全套重出（192 / 512 / 1024 / favicon 32、64），PWA「添加到主屏幕」、浏览器标签页、iOS 主屏共用同一张
+- 变更 侧栏与初始化页的品牌标识从「冰」字渐变方块改成这张图，圆角裁切、`object-fit: cover`，深色侧栏上加一圈 12% 白描边收边
+- 移除 旧的 `icons/icon.svg`（已无引用）
+
+**改完保存自动重启**
+
+- 新增 根目录 `自动重启.command`：双击后监听 `server/`、`web/src/`、`web/public/`、`observers/`、`index.html`、`vite.config.js`，保存即生效
+- 新增 改动落在前端时先 `npm run build` 再重启；构建失败就保持原进程不动，不拿坏代码换掉正在跑的服务
+- 说明 重启走 `launchctl kickstart -k`，不走 `bootstrap`——后者在受限环境下会报 `Input/output error`
+- 说明 关闭这个窗口只停监听，服务照常运行
+- 修复 构建把 `public/` 拷进 `dist/` 时，macOS 会把事件回报成 `public/` 下的源文件（mtime 与大小都没变），一开始造成「构建 → 假事件 → 再构建」的死循环。现在按 `mtime:size` 指纹比对，只认内容真的变了的改动
+
 **项目搬家：整目录可搬，备份跟着走**
 
 - 变更 备份位置从 `~/Documents/冰知备份/` 改为项目根下的 `备份/`。整个项目目录搬到哪，备份就在哪，不再散落在 Documents 里
