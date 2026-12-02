@@ -68,22 +68,33 @@ const MIME = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
-function serveFile(res, filePath) {
+function serveFile(req, res, filePath) {
   const ext = path.extname(filePath).toLowerCase();
   // dist/assets/ 下的文件名带内容哈希，改了就换名字，可以放心长缓存；
   // 其余（favicon、manifest、sw.js、icons/）文件名是固定的，必须每次回源校验，
   // 否则换完图标浏览器还拿一小时前的旧图（图标「没变」就是这么来的）。
+  // 笔记图片按 uuid 分目录，同样不会重名，照旧长缓存。
   const rel = path.relative(WEB_DIST, filePath).split(path.sep).join('/');
-  const hashed = rel.startsWith('assets/');
+  const hashed = rel.startsWith('assets/') || filePath.startsWith(IMAGE_DIR);
   const cache = ext === '.html' ? 'no-store' : hashed ? 'public, max-age=31536000, immutable' : 'no-cache';
   // 先读成功再写响应头：读文件失败会落到外层 catch 里正常回 500，
   // 不会「头已发出又写一次头」把整个进程带崩（ERR_HTTP_HEADERS_SENT）。
   // 静态资源和笔记图片都很小，一次性读进内存比流式 pipe 更稳。
   const buf = fs.readFileSync(filePath);
+  // no-cache 只表示「每次回源」，不代表每次都要重传整个文件：带上 ETag，
+  // 没变就 304，省掉图标的几百 KB 往返。
+  const st = fs.statSync(filePath);
+  const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+  if (cache === 'no-cache' && req.headers['if-none-match'] === etag) {
+    res.writeHead(304, { ETag: etag, 'Cache-Control': cache });
+    res.end();
+    return;
+  }
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Length': buf.length,
     'Cache-Control': cache,
+    ETag: etag,
   });
   res.end(buf);
 }
@@ -153,7 +164,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(404).end('not found');
         return;
       }
-      return serveFile(res, target);
+      return serveFile(req, res, target);
     }
 
     if (url.pathname.startsWith('/api/')) {
@@ -182,7 +193,7 @@ const server = http.createServer(async (req, res) => {
     if (!filePath.startsWith(WEB_DIST) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       filePath = path.join(WEB_DIST, 'index.html'); // SPA 回退
     }
-    return serveFile(res, filePath);
+    return serveFile(req, res, filePath);
   } catch (e) {
     // 头已经发出去了就别再 writeHead：否则一个请求的错误会抛
     // ERR_HTTP_HEADERS_SENT 直接终止进程，整站跟着一起挂。
