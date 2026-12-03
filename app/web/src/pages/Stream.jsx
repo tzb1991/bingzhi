@@ -910,7 +910,7 @@ function ChainTree({ root, dir, onOpen }) {
 }
 
 /* ---------------- 详情弹窗：只负责读（正文 / 译文 / 链路），所有写操作都在列表卡片上 ---------------- */
-function NoteModal({ note, canEdit, initialView = 'zh', onClose, onLocate, onPatched, onEditRequest }) {
+export function NoteModal({ note, canEdit, initialView = 'zh', onClose, onLocate, onPatched, onEditRequest }) {
   const [view, setView] = useState(initialView);
   const [style, setStyle] = useState('idiomatic');
   const [translations, setTranslations] = useState(note.translations || {});
@@ -1078,7 +1078,7 @@ function NoteModal({ note, canEdit, initialView = 'zh', onClose, onLocate, onPat
 
 /* ---------------- 页面 ---------------- */
 export default function Stream() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const tag = params.get('tag') || '';
   const untagged = params.get('untagged') === '1';
   const [items, setItems] = useState([]);
@@ -1097,6 +1097,29 @@ export default function Stream() {
   const toast = useToast();
   const { refresh, boot } = useApp();
   const trashDays = boot?.trashDays || 30;
+
+  /** 从搜索/回顾点过来时带 ?note=id：直接打开那篇的详情（不一定在当前筛选里） */
+  const noteParam = params.get('note') || '';
+  useEffect(() => {
+    if (!noteParam) return undefined;
+    let alive = true;
+    api.note(noteParam)
+      .then((n) => { if (alive) { setActive(n); setActiveView('zh'); } })
+      .catch((e) => { if (alive) toast(e.message, 'err'); });
+    return () => { alive = false; };
+  }, [noteParam]);
+
+  const clearNoteParam = () => {
+    if (!params.get('note')) return;
+    const next = new URLSearchParams(params);
+    next.delete('note');
+    setParams(next, { replace: true });
+  };
+
+  const closeActive = () => {
+    setActive(null);
+    clearNoteParam();
+  };
 
   const load = useCallback(async (reset) => {
     if (!reset && (!cursor || done)) return; // 防止首屏 observer 立刻触发导致重复拉第一页
@@ -1147,6 +1170,7 @@ export default function Stream() {
   const openNoteById = async (id) => {
     if (items.some((x) => x.id === id)) {
       setActive(null);
+      clearNoteParam();
       setFlashId(id);
       window.setTimeout(() => {
         document.querySelector(`[data-note-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1223,7 +1247,7 @@ export default function Stream() {
           note={active}
           canEdit={items.some((x) => x.id === active.id)}
           initialView={activeView}
-          onClose={() => setActive(null)}
+          onClose={closeActive}
           onLocate={openNoteById}
           onPatched={(n) => {
             setActive(n);

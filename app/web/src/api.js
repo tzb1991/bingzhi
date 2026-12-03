@@ -39,6 +39,7 @@ export const api = {
 
   notes: (params) => req(`/notes?${qs(params)}`),
   note: (id) => req(`/notes/${id}`),
+  review: (params) => req(`/review?${qs(params)}`),
   createNote: (body) => req('/notes', { method: 'POST', body }),
   updateNote: (id, body) => req(`/notes/${id}`, { method: 'PATCH', body }),
   deleteNote: (id) => req(`/notes/${id}`, { method: 'DELETE' }),

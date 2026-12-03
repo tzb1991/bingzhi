@@ -167,6 +167,9 @@ export const now = () => {
   const d = new Date();
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 };
+
+/** 本地日期 YYYY-MM-DD。统计、回顾、搜索的时间口径都走这里，避免 UTC 差一天 */
+export const ymd = (d = new Date()) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 export const uid = () => crypto.randomUUID();
 
 /* ---------------- settings ---------------- */

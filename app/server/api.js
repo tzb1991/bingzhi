@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import db, {
-  uid, now, counts, tagTree, tagStats, apiKey, modelName, getSetting, setSetting,
+  uid, now, ymd, counts, tagTree, tagStats, apiKey, modelName, getSetting, setSetting,
   allSettings, hardDeleteNote, purgeOldTrash,
 } from './db.js';
 import { IMAGE_DIR, PRODUCT_NAME, TRASH_DAYS, APP_ROOT, PORT } from './config.js';
@@ -79,11 +79,23 @@ function noteOut(row, extra = {}) {
 function listNotes(q) {
   const where = ['n.deleted_at IS NULL'];
   const args = [];
-  const limit = Math.min(Number(q.limit || 30), 100);
+  const limit = Math.min(Math.max(Number(q.limit || 30), 1), 100);
+  const asDay = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) ? String(s) : null);
+
+  const from = asDay(q.from);
+  const to = asDay(q.to);
+  if (from) { where.push('n.day >= ?'); args.push(from); }
+  if (to) { where.push('n.day <= ?'); args.push(to); }
 
   if (q.q) {
-    where.push('n.body_text LIKE ?');
-    args.push(`%${q.q}%`);
+    const term = String(q.q).trim().slice(0, 80);
+    if (term) {
+      // 正文和标签都要搜：标签存在 note_tags 里，body_text 里没有 #标签，
+      // 只搜正文会漏掉「按标签找笔记」这类最常见的用法。
+      where.push(`(instr(lower(n.body_text), lower(?)) > 0
+        OR EXISTS (SELECT 1 FROM note_tags tq WHERE tq.note_id=n.id AND instr(lower(tq.tag_path), lower(?)) > 0))`);
+      args.push(term, term);
+    }
   }
   // 前端流页传的是单数 tag，观察台传的是复数 tags，两边都接
   const tags = String(q.tags || q.tag || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -106,6 +118,7 @@ function listNotes(q) {
   // 按天计数要在分页之前算（不带游标），否则跨页的那一天会少算
   const filterSql = where.join(' AND ');
   const filterArgs = [...args];
+  const total = db.prepare(`SELECT COUNT(*) c FROM notes n WHERE ${filterSql}`).get(...filterArgs).c;
   const dayCounts = {};
   for (const r of db.prepare(`SELECT substr(n.created_at,1,10) AS d, count(*) AS c
     FROM notes n WHERE ${filterSql} GROUP BY d`).all(...filterArgs)) {
@@ -124,7 +137,12 @@ function listNotes(q) {
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).map((r) => noteOut(r));
   const last = items[items.length - 1];
-  return { items, nextCursor: hasMore && last ? `${last.createdAt}|${last.id}` : null, dayCounts };
+  return {
+    items,
+    total,
+    nextCursor: hasMore && last ? `${last.createdAt}|${last.id}` : null,
+    dayCounts,
+  };
 }
 
 const FONT_KEYS = ['sm', 'md', 'lg'];
@@ -290,6 +308,133 @@ function citationNotes(reportId, numbers) {
   return out;
 }
 
+/* ---------- 回顾 / 统计 ---------- */
+
+/** 稳定的一天一批：同一天、同一个标签，进来看到的始终是同一组；
+ *  点「换一批」时前端传一个随机 seed，才会换。 */
+const hashSeed = (s) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+};
+
+const rngOf = (seed) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+function reviewPayload(q) {
+  const count = Math.min(Math.max(Number(q.count || 5), 1), 20);
+  const tag = String(q.tag || '').trim();
+  const today = ymd();
+  const seed = String(q.seed || today).slice(0, 40);
+  const where = ['deleted_at IS NULL', 'day <= ?'];
+  const args = [today];
+  if (tag) {
+    where.push('id IN (SELECT note_id FROM note_tags WHERE tag_path = ? OR tag_path LIKE ?)');
+    args.push(tag, `${tag}/%`);
+  }
+
+  const rows = db.prepare(`SELECT id FROM notes WHERE ${where.join(' AND ')} ORDER BY created_at`).all(...args);
+  const rand = rngOf(hashSeed(`${seed}|${tag}|${count}`));
+  const ids = rows.map((r) => r.id);
+  for (let i = ids.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  const daily = ids.slice(0, Math.min(count, ids.length))
+    .map((id) => noteOut(db.prepare('SELECT * FROM notes WHERE id=?').get(id)));
+
+  // 「往年今日」：同月同日、但不是今年。和每日回顾重复的就不再出现
+  const seen = new Set(daily.map((n) => n.id));
+  const onThisDay = db.prepare(`SELECT * FROM notes WHERE deleted_at IS NULL
+      AND substr(day,6,5)=? AND substr(day,1,4) < ? ORDER BY created_at DESC LIMIT 12`)
+    .all(today.slice(5), today.slice(0, 4))
+    .filter((r) => !seen.has(r.id))
+    .map((r) => noteOut(r));
+
+  return { date: today, tag, seed, candidateCount: ids.length, daily, onThisDay };
+}
+
+function statsPayload() {
+  const c = counts();
+  const dayRows = db.prepare(`SELECT day d, COUNT(*) c FROM notes
+    WHERE deleted_at IS NULL GROUP BY day ORDER BY day`).all();
+  const days = dayRows.map((r) => r.d);
+  const daySet = new Set(days);
+  const firstDay = days[0] || null;
+  const lastDay = days[days.length - 1] || null;
+  const totalDays = firstDay && lastDay
+    ? Math.round((Date.parse(`${lastDay}T00:00:00`) - Date.parse(`${firstDay}T00:00:00`)) / 864e5) + 1
+    : 0;
+
+  let longestStreak = 0;
+  let run = 0;
+  let prev = null;
+  for (const d of days) {
+    const t = Date.parse(`${d}T00:00:00`);
+    run = prev != null && t - prev === 864e5 ? run + 1 : 1;
+    if (run > longestStreak) longestStreak = run;
+    prev = t;
+  }
+
+  // 今天还没写不算断：从昨天继续往前数，今天写了就从今天数
+  let currentStreak = 0;
+  const cursor = new Date();
+  cursor.setHours(0, 0, 0, 0);
+  if (!daySet.has(ymd(cursor))) cursor.setDate(cursor.getDate() - 1);
+  while (daySet.has(ymd(cursor))) {
+    currentStreak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - 364);
+  const heatStart = ymd(start);
+  const byDay = dayRows.filter((r) => r.d >= heatStart).map((r) => ({ d: r.d, c: r.c }));
+
+  const monthRows = db.prepare(`SELECT substr(created_at,1,7) m, COUNT(*) c,
+      COALESCE(SUM(char_count),0) chars FROM notes
+      WHERE deleted_at IS NULL GROUP BY m`).all();
+  const monthMap = new Map(monthRows.map((r) => [r.m, r]));
+  const byMonth = [];
+  for (let i = 11; i >= 0; i -= 1) {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - i);
+    const m = ymd(d).slice(0, 7);
+    const row = monthMap.get(m);
+    byMonth.push({ m, c: row?.c || 0, chars: row?.chars || 0 });
+  }
+
+  const byTag = db.prepare(`SELECT t.tag_path p, COUNT(*) c FROM note_tags t
+      JOIN notes n ON n.id=t.note_id WHERE n.deleted_at IS NULL
+      GROUP BY p ORDER BY c DESC, p ASC LIMIT 12`).all();
+
+  return {
+    counts: c,
+    firstDay,
+    lastDay,
+    activeDays: days.length,
+    totalDays,
+    currentStreak,
+    longestStreak,
+    byDay,
+    byMonth,
+    byTag,
+    today: ymd(),
+  };
+}
+
 /* ---------- 路由 ---------- */
 
 export async function handleApi(req, res, url) {
@@ -395,6 +540,9 @@ export async function handleApi(req, res, url) {
     fs.writeFileSync(path.join(dir, name), buf);
     return json(res, { token: name, url: `/api/media/_uploads/${name}` });
   }
+
+  /* --- 回顾：每日一组 + 往年今日 --- */
+  if (p === '/review' && method === 'GET') return json(res, reviewPayload(q));
 
   /* --- 回收站 --- */
   if (p === '/trash' && method === 'GET') {
@@ -653,13 +801,7 @@ export async function handleApi(req, res, url) {
   }
 
   /* --- 统计 --- */
-  if (p === '/stats' && method === 'GET') {
-    const byMonth = db.prepare(`SELECT substr(created_at,1,7) m, COUNT(*) c, SUM(char_count) chars
-      FROM notes WHERE deleted_at IS NULL GROUP BY m ORDER BY m DESC LIMIT 18`).all();
-    const byTag = db.prepare(`SELECT t.tag_path p, COUNT(*) c FROM note_tags t JOIN notes n ON n.id=t.note_id
-      WHERE n.deleted_at IS NULL GROUP BY p ORDER BY c DESC LIMIT 20`).all();
-    return json(res, { counts: counts(), byMonth, byTag });
-  }
+  if (p === '/stats' && method === 'GET') return json(res, statsPayload());
 
   throw new HttpError(404, `没有这个接口：${method} ${p}`);
 }

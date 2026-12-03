@@ -72,11 +72,12 @@ app/
 │   └── watch.js            监听源码改动，自动 build + kickstart 重启
 ├── web/                    前端（React + Vite）
 │   └── src/
-│       ├── App.jsx         外壳 + 侧栏（全部/未分类/标签树/观察台/报告…）
+│       ├── App.jsx         外壳 + 侧栏（全部/未分类/搜索/标签树/回看/观察台/报告…）
 │       ├── api.js          接口封装 + SSE
 │       ├── textmarks.js    列表标记 / 标签分段的纯函数（无 DOM，可直接 node 跑）
+│       ├── dates.js        本地日期（搜索时间范围 / 统计热力图）
 │       ├── ui.jsx          toast / 抽屉 / 行内 markdown / 富文本白名单
-│       └── pages/          Stream / Observe / Report / Reports / ImportPage / Trash / Settings / Setup
+│       └── pages/          Stream / Search / Review / Stats / Observe / Report / Reports / ImportPage / Trash / Settings / Setup
 └── data/                   运行时数据（不是代码）
     ├── bingzhi.db          SQLite 库
     └── images/<noteId>/    图片按笔记分目录
@@ -106,6 +107,13 @@ app/
 - 弹窗顶部的「链路」把这篇的上游（谁引用它）和下游（它又引用了谁）竖着排开，点每行左侧箭头继续追一层（最多 5 层，成环会提示）；点任意一行回到列表里的那篇（那篇不在当前筛选里时，才在弹窗里读它）
 - 所有写操作只有一处入口：卡片右上角的三点（编辑 / 复制全文 / 看译文 / 删除）。详情弹窗只负责读，链路视图里没有按钮
 - 导出 Markdown 时每篇末尾补一行 `> 关联：…`，因为关联不在正文里，不补就丢了
+
+## 搜索、回顾、统计
+
+- **搜索页 `/search`**：`GET /api/notes?q=&tag=&from=&to=`，正文与 `note_tags` 一起匹配（标签不在 `body_text` 里，必须单独搜）；`⌘K` / `Ctrl+K` 全局唤起，结果就地打开 `NoteModal`（只读），不离开结果页。
+- **回顾页 `/review`**：`GET /api/review?tag=&seed=`，按「日期 + 标签」做稳定随机，同一天同一标签回来还是同一组；`seed` 变化就是「换一批」；`onThisDay` 是同月同日的历史笔记。
+- **统计页 `/stats`**：`GET /api/stats` 返回 `byDay`（近 365 天）、`byMonth`（12 个月）、`byTag`、`activeDays`、`currentStreak`、`longestStreak`；前端只负责画，不再另算一遍。
+- 三个页面共用 `web/src/dates.js` 的本地日期函数，避免 `toISOString` 的 UTC 差一天。
 
 ## 加一个观察器
 

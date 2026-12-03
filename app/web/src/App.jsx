@@ -3,6 +3,9 @@ import { Routes, Route, NavLink, useLocation, useNavigate, useSearchParams, Navi
 import { api } from './api.js';
 import { ToastHost } from './ui.jsx';
 import Stream from './pages/Stream.jsx';
+import Search from './pages/Search.jsx';
+import Review from './pages/Review.jsx';
+import Stats from './pages/Stats.jsx';
 import Observe from './pages/Observe.jsx';
 import Report from './pages/Report.jsx';
 import Reports from './pages/Reports.jsx';
@@ -124,12 +127,24 @@ function Sidebar({ open, onClose }) {
               <span style={{ color: '#8ea6bb' }}>未分类</span>
               <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
             </NavLink>
+            <NavLink to="/search" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>搜索</span>
+              <span className="side-kbd">⌘K</span>
+            </NavLink>
 
             <div className="side-label">标签</div>
             {tree.map((n) => (
               <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
             ))}
             {!tree.length && <div className="tag-row" style={{ color: '#5d7688', cursor: 'default' }}>还没有标签</div>}
+
+            <div className="side-label">回看</div>
+            <NavLink to="/review" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>回顾</span>
+            </NavLink>
+            <NavLink to="/stats" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>统计</span>
+            </NavLink>
 
             <div className="side-label">分析</div>
             <NavLink to="/observe" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
@@ -186,9 +201,22 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   const triesRef = useRef(0);
   const loc = useLocation();
+  const nav = useNavigate();
 
   // 换页就收起抽屉，避免返回时侧栏还压在内容上
   useEffect(() => { setNavOpen(false); }, [loc.pathname, loc.search]);
+
+  // 任何页面都能 ⌘K / Ctrl+K 回到搜索；已经在搜索页就聚焦输入框
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.metaKey || e.ctrlKey) || String(e.key).toLowerCase() !== 'k') return;
+      e.preventDefault();
+      if (loc.pathname === '/search') document.querySelector('.search-input')?.focus();
+      else nav('/search');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [nav, loc.pathname]);
 
   const refresh = useCallback(async () => {
     setBootError(null);
@@ -231,7 +259,12 @@ export default function App() {
               </svg>
             </button>
             <div className="mbar-title">冰知</div>
-            <div className="mbar-side" />
+            <button className="mbar-btn mbar-search" onClick={() => nav('/search')} aria-label="搜索">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="10.8" cy="10.8" r="6.4" stroke="currentColor" strokeWidth="1.8" />
+                <path d="m15.6 15.6 4.2 4.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+            </button>
           </header>
           {navOpen && <div className="nav-mask" onClick={() => setNavOpen(false)} />}
           <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
@@ -239,6 +272,9 @@ export default function App() {
             <Routes>
               <Route path="/setup" element={<Setup />} />
               <Route path="/" element={<Gate><Stream /></Gate>} />
+              <Route path="/search" element={<Gate><Search /></Gate>} />
+              <Route path="/review" element={<Gate><Review /></Gate>} />
+              <Route path="/stats" element={<Gate><Stats /></Gate>} />
               <Route path="/observe" element={<Gate><Observe /></Gate>} />
               <Route path="/reports" element={<Gate><Reports /></Gate>} />
               <Route path="/reports/:id" element={<Gate><Report /></Gate>} />
