@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, streamObserver } from '../api.js';
 import { useToast, Spinner } from '../ui.jsx';
+import { useApp } from '../App.jsx';
 
 const WINDOWS = [
   { spec: 'all', label: '全部笔记' },
@@ -51,6 +52,8 @@ const readSaved = () => {
 export default function Observe() {
   const nav = useNavigate();
   const toast = useToast();
+  const { boot } = useApp();
+  const noKey = !boot?.hasKey;
   const [sp] = useSearchParams();
   const [saved] = useState(readSaved);
 
@@ -126,6 +129,7 @@ export default function Observe() {
 
   const start = (o) => {
     if (running) return;
+    if (noKey) { toast('还没配 DeepSeek Key，去设置里填一个就能跑洞察', 'err'); return; }
     if (!scope) { toast('还在数这个范围有多少条，稍等一下', 'err'); return; }
     if (scope.noteCount < o.minNotes) {
       toast(`这个范围只有 ${scope.noteCount} 条，「${o.name}」至少要 ${o.minNotes} 条`, 'err');
@@ -224,6 +228,12 @@ export default function Observe() {
         </div>
       </div>
 
+      {noKey && (
+        <div className="notice notice-info">
+          还没有配置 DeepSeek Key。记笔记、搜索、回顾、统计都不需要它；想跑观察器，去 <a href="/settings" className="ghost-link">设置</a> 填一个。
+        </div>
+      )}
+
       <div className="obs-grid">
         {observers.map((o) => {
           const busy = running === o.id;
@@ -231,9 +241,9 @@ export default function Observe() {
           return (
             <button
               key={o.id}
-              className={`obs-card ${busy ? 'busy' : ''} ${running && !busy ? 'dim' : ''} ${short ? 'short' : ''}`}
+              className={`obs-card ${busy ? 'busy' : ''} ${running && !busy ? 'dim' : ''} ${noKey ? 'dim' : ''} ${short ? 'short' : ''}`}
               onClick={() => start(o)}
-              disabled={!!running}
+              disabled={!!running || noKey}
             >
               <span className="obs-ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">

@@ -177,7 +177,6 @@ function Sidebar({ open, onClose }) {
 
 function Gate({ children }) {
   const { boot, bootError, refresh } = useApp();
-  const loc = useLocation();
   if (bootError && !boot) {
     return (
       <div className="boot-error">
@@ -191,7 +190,8 @@ function Gate({ children }) {
     );
   }
   if (!boot) return <div className="empty">载入中…</div>;
-  if (!boot.hasKey && loc.pathname !== '/setup') return <Navigate to="/setup" replace />;
+  // 笔记、搜索、回顾、统计都不需要 Key；Key 只影响观察器。
+  // 所以这里不再强制跳 /setup，没配 Key 也能直接开始记。
   return children;
 }
 

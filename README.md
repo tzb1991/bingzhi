@@ -54,7 +54,7 @@ cd app
 
 出问题时，日志在 `app/data/logs/`：`bingzhi-YYYY-MM-DD.log` 是应用日志，`daemon.log` 是守护进程的启动记录。`http://127.0.0.1:8787/api/health` 能直接看到服务是否活着。
 
-首次打开后填一个 DeepSeek API Key（在 [platform.deepseek.com](https://platform.deepseek.com) 创建，格式 `sk-` 开头）。Key 只存进本机数据库。
+想用观察器时，在「设置」里填一个 DeepSeek API Key（在 [platform.deepseek.com](https://platform.deepseek.com) 创建，格式 `sk-` 开头）。**不填也能记笔记、搜索、回顾、统计**；Key 只存进本机数据库。
 
 想搬旧笔记：设置页或「导入」页填入 [flomo](https://flomoapp.com) 导出包解压后的目录，会先解析预览再确认。重复导入是安全的，已存在的笔记会被跳过，不会覆盖你后来的修改。
 

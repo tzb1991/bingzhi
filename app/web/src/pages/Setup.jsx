@@ -67,7 +67,7 @@ export default function Setup() {
           <img className="brand-mark" src="/icons/icon-192.png?v=2" alt="冰知" style={{ width: 30, height: 30, borderRadius: 9 }} />
           <span style={{ fontSize: 22, fontWeight: 650 }}>冰知</span>
         </div>
-        <div className="muted">三步就能用起来。第三件才是重点：让 AI 读一遍你的笔记。</div>
+        <div className="muted">配 Key 只影响洞察，记笔记不用。第三件才是重点：让 AI 读一遍你的笔记。</div>
       </div>
 
       <Steps current={step} />
@@ -87,10 +87,11 @@ export default function Setup() {
             onKeyDown={(e) => e.key === 'Enter' && saveKey()}
           />
           {test && !test.ok && <div className="notice" style={{ marginTop: 10, marginBottom: 0 }}>{test.message}</div>}
-          <div style={{ marginTop: 14 }}>
+          <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn btn-primary" onClick={saveKey} disabled={testing || !key.trim()}>
               {testing ? <><Spinner /> 测试中</> : '保存并测试'}
             </button>
+            <button className="btn btn-ghost" onClick={() => nav('/')}>先不配，直接记笔记</button>
           </div>
         </div>
       )}
