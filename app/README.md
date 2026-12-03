@@ -122,6 +122,12 @@ app/
 - **报告删除**：生成中的报告 30 分钟内不能删；删除在一个事务里清掉观察、编号映射和 prompt。启动时会清理历史无主报告数据。
 - 三个页面共用 `web/src/dates.js` 的本地日期函数，避免 `toISOString` 的 UTC 差一天。
 
+## 报告阅读态
+
+- `/observe`：视角卡片 + `GET /api/weekly` 的「最近一份洞察」预览；顶部「历史洞察」进 `/reports`。
+- `/reports/:id`：深色标题区（条数 / 模式数 / 覆盖期 / 阅读时长 / 目录），全部观察默认展开；结论是 `.insight-conclusion`，依据与反例用 `.insight-quote` 分层，原文编号仍打开侧抽屉。
+- 覆盖期警示取第一条直接显示，其余进 `.report-notes` 折叠；「一个提问」用 `POST /api/notes` 存成带 `#提问` 的普通笔记，不走新接口。
+
 ## 加一个观察器
 
 1. 复制 `observers/decision-dilemma.json`，改 `id` / `category` / `name` / `oneLiner` / `systemPrompt` / `defaultFocusTags`。

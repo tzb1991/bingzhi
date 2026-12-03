@@ -65,6 +65,7 @@ export default function Observe() {
 
   const [observers, setObservers] = useState([]);
   const [flatTags, setFlatTags] = useState([]);
+  const [latest, setLatest] = useState(null);
   const [win, setWin] = useState(initialWin);
   const [custom, setCustom] = useState({
     a: qCustom ? qCustom[1] : (saved.a || ''),
@@ -86,6 +87,7 @@ export default function Observe() {
       setObservers(o.items);
       setFlatTags(t.flat);
     });
+    api.weekly().then((d) => setLatest(d.latestReport)).catch(() => {});
   }, []);
 
   const windowSpec = win === 'custom'
@@ -155,7 +157,16 @@ export default function Observe() {
   return (
     <div className="page page-wide">
       <div className="obs-hero">
-        <h1 className="obs-title">选择任意视角，开始<em>洞察</em></h1>
+        <div className="obs-hero-top">
+          <div>
+            <div className="obs-kicker">AI 洞察</div>
+            <h1 className="obs-title">选择任意视角，开始<em>洞察</em></h1>
+            <p className="obs-sub">每个视角读一段时间里的全部笔记，写出带证据和反例的结论；不是聊天，也不是摘要。</p>
+          </div>
+          <button type="button" className="btn btn-sm obs-history" onClick={() => nav('/reports')}>
+            历史洞察 · {boot?.counts?.reports ?? 0}
+          </button>
+        </div>
 
         <div className="obs-scope">
           <span><b>{scope ? scope.noteCount : '—'}</b> 条笔记</span>
@@ -251,9 +262,10 @@ export default function Observe() {
                 </svg>
               </span>
               <span className="obs-body">
+                <span className="obs-cat">{o.category}</span>
                 <span className="obs-name">{o.name}</span>
-                <span className="obs-by">{o.category} · {o.minNotes} 条起</span>
                 <span className="obs-line">{busy ? '正在读这些笔记，归纳中…' : o.oneLiner}</span>
+                <span className="obs-foot">{o.minNotes} 条起 · <em>开始洞察</em> →</span>
               </span>
               {busy && <span className="obs-busy"><Spinner /></span>}
             </button>
@@ -261,6 +273,35 @@ export default function Observe() {
         })}
         {!observers.length && <div className="empty">还没有可用的视角</div>}
       </div>
+
+      {latest?.observations?.length > 0 && (
+        <section className="obs-latest">
+          <div className="obs-latest-head">
+            <div>
+              <div className="obs-kicker">最近一份洞察</div>
+              <h2>{latest.title}</h2>
+              <span className="obs-latest-meta">{latest.windowLabel} · {latest.createdAt.slice(0, 16)}</span>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => nav(`/reports/${latest.id}`)}>
+              继续读 →
+            </button>
+          </div>
+          <div className="obs-latest-list">
+            {latest.observations.map((o) => (
+              <button
+                type="button"
+                key={o.id}
+                className="obs-latest-row"
+                onClick={() => nav(`/reports/${latest.id}`)}
+              >
+                <span className="obs-latest-num">{String(o.seq).padStart(2, '0')}</span>
+                <span className="obs-latest-conc">{o.conclusion || o.title}</span>
+              </button>
+            ))}
+          </div>
+          {latest.question && <p className="obs-latest-q">{latest.question}</p>}
+        </section>
+      )}
 
       {!running && scope && scope.noteCount === 0 && (
         <div className="small muted" style={{ marginTop: 14 }}>
