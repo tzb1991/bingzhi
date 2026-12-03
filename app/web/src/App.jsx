@@ -6,6 +6,7 @@ import Stream from './pages/Stream.jsx';
 import Search from './pages/Search.jsx';
 import Review from './pages/Review.jsx';
 import Stats from './pages/Stats.jsx';
+import Tags from './pages/Tags.jsx';
 import Observe from './pages/Observe.jsx';
 import Report from './pages/Report.jsx';
 import Reports from './pages/Reports.jsx';
@@ -14,7 +15,9 @@ import Trash from './pages/Trash.jsx';
 import Settings from './pages/Settings.jsx';
 import Setup from './pages/Setup.jsx';
 
-const AppCtx = createContext({ boot: null, refresh: () => {}, bootError: null });
+const AppCtx = createContext({
+  boot: null, refresh: () => {}, bootError: null, tagsVersion: 0, bumpTags: () => {},
+});
 export const useApp = () => useContext(AppCtx);
 
 function TagNode({ node, level, current, onPick }) {
@@ -58,7 +61,7 @@ function TagNode({ node, level, current, onPick }) {
 }
 
 function Sidebar({ open, onClose }) {
-  const { boot } = useApp();
+  const { boot, tagsVersion } = useApp();
   const nav = useNavigate();
   const loc = useLocation();
   const [params] = useSearchParams();
@@ -69,7 +72,7 @@ function Sidebar({ open, onClose }) {
 
   useEffect(() => {
     api.tags().then((d) => setTree(d.tree)).catch(() => {});
-  }, [boot?.counts?.notes]);
+  }, [boot?.counts?.notes, boot?.counts?.tags, boot?.counts?.untagged, tagsVersion]);
 
   /** 记下菜单上下是否还有被挡住的内容，用来显示边缘渐隐 */
   const measure = useCallback(() => {
@@ -117,6 +120,10 @@ function Sidebar({ open, onClose }) {
       <div className="side-wrap">
         <div className="side-scroll" ref={scrollRef} onScroll={measure}>
           <div className="side-inner" ref={innerRef} onClick={onInnerClick}>
+            <NavLink to="/search" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>搜索</span>
+              <span className="side-kbd">⌘K</span>
+            </NavLink>
             <NavLink to="/" end className={({ isActive }) => `side-item ${isActive && !params.get('tag') && !untagged ? 'active' : ''}`}>
               <span>全部笔记</span>
               <span className="cnt">{boot?.counts?.notes ?? ''}</span>
@@ -127,12 +134,11 @@ function Sidebar({ open, onClose }) {
               <span style={{ color: '#8ea6bb' }}>未分类</span>
               <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
             </NavLink>
-            <NavLink to="/search" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>搜索</span>
-              <span className="side-kbd">⌘K</span>
-            </NavLink>
 
-            <div className="side-label">标签</div>
+            <div className="side-label">
+              标签
+              <NavLink to="/tags" className="side-label-link" onClick={onClose}>管理</NavLink>
+            </div>
             {tree.map((n) => (
               <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
             ))}
@@ -199,9 +205,13 @@ export default function App() {
   const [boot, setBoot] = useState(null);
   const [bootError, setBootError] = useState(null);
   const [navOpen, setNavOpen] = useState(false);
+  const [tagsVersion, setTagsVersion] = useState(0);
   const triesRef = useRef(0);
   const loc = useLocation();
   const nav = useNavigate();
+
+  // 标签增删后让侧栏/输入框重新取一次；笔记数不一定变，不能只靠 boot.counts.notes
+  const bumpTags = useCallback(() => setTagsVersion((v) => v + 1), []);
 
   // 换页就收起抽屉，避免返回时侧栏还压在内容上
   useEffect(() => { setNavOpen(false); }, [loc.pathname, loc.search]);
@@ -249,7 +259,7 @@ export default function App() {
 
   return (
     <ToastHost>
-      <AppCtx.Provider value={{ boot, refresh, bootError }}>
+      <AppCtx.Provider value={{ boot, refresh, bootError, tagsVersion, bumpTags }}>
         <div className="app">
           {/* 只在窄屏出现的顶栏。桌面布局靠左侧固定侧栏，没有这一条 */}
           <header className="mobile-bar">
@@ -273,6 +283,7 @@ export default function App() {
               <Route path="/setup" element={<Setup />} />
               <Route path="/" element={<Gate><Stream /></Gate>} />
               <Route path="/search" element={<Gate><Search /></Gate>} />
+              <Route path="/tags" element={<Gate><Tags /></Gate>} />
               <Route path="/review" element={<Gate><Review /></Gate>} />
               <Route path="/stats" element={<Gate><Stats /></Gate>} />
               <Route path="/observe" element={<Gate><Observe /></Gate>} />

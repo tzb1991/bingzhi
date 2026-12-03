@@ -36,6 +36,7 @@ export const api = {
   bootstrap: () => req('/bootstrap'),
   stats: () => req('/stats'),
   tags: () => req('/tags'),
+  deleteTag: (body) => req('/tags/delete', { method: 'POST', body }),
 
   notes: (params) => req(`/notes?${qs(params)}`),
   note: (id) => req(`/notes/${id}`),
@@ -43,6 +44,7 @@ export const api = {
   weekly: () => req('/weekly'),
   saveObservationNote: (id) => req(`/observations/${id}/note`, { method: 'POST' }),
   createNote: (body) => req('/notes', { method: 'POST', body }),
+  batchTags: (body) => req('/notes/batch-tags', { method: 'POST', body }),
   updateNote: (id, body) => req(`/notes/${id}`, { method: 'PATCH', body }),
   deleteNote: (id) => req(`/notes/${id}`, { method: 'DELETE' }),
   translate: (id, styles) => req(`/notes/${id}/translate`, { method: 'POST', body: { styles } }),

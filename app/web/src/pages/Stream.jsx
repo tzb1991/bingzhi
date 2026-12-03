@@ -244,24 +244,34 @@ function NoteEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const options = useMemo(() => {
-    if (!pop) return [];
-    const q = pop.query.toLowerCase();
+  const makeTagOptions = (query) => {
+    const q = String(query || '').toLowerCase();
     const hits = tagsFlat
       .filter((t) => !q || t.path.toLowerCase().includes(q))
       .slice(0, 8)
       .map((t) => ({ path: t.path, count: t.branch_count, isNew: false }));
-    if (q && !tagsFlat.some((t) => t.path === pop.query)) {
-      hits.push({ path: pop.query, count: null, isNew: true });
+    if (query && !tagsFlat.some((t) => t.path === query)) {
+      hits.push({ path: query, count: null, isNew: true });
     }
     return hits;
-  }, [pop, tagsFlat]);
+  };
+
+  const options = useMemo(
+    () => (pop ? makeTagOptions(pop.query) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pop?.query, tagsFlat],
+  );
 
   const syncPopup = (val, caret) => {
     const before = val.slice(0, caret);
     const m = before.match(/(^|\s)#([^\s#]*)$/);
     if (!m) { setPop(null); return; }
-    setPop({ query: m[2], index: 0, start: caret - m[2].length - 1, end: caret });
+    // 高亮要和回车行为一致：输入的是新标签就高亮「新建」，是已有标签就高亮那一项
+    const list = makeTagOptions(m[2]);
+    const exact = list.findIndex((o) => o.path === m[2] && !o.isNew);
+    const fresh = list.findIndex((o) => o.isNew);
+    const index = exact >= 0 ? exact : (m[2] && fresh >= 0 ? fresh : 0);
+    setPop({ query: m[2], index, start: caret - m[2].length - 1, end: caret, touched: false });
   };
 
   const onChange = (e) => {
@@ -381,10 +391,27 @@ function NoteEditor({
 
   const onKeyDown = (e) => {
     if (pop && options.length) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setPop((p) => ({ ...p, index: Math.min(p.index + 1, options.length - 1) })); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setPop((p) => ({ ...p, index: Math.max(p.index - 1, 0) })); return; }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setPop((p) => ({ ...p, index: Math.min(p.index + 1, options.length - 1), touched: true }));
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setPop((p) => ({ ...p, index: Math.max(p.index - 1, 0), touched: true }));
+        return;
+      }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.shiftKey)) {
-        e.preventDefault(); applyTag(options[pop.index].path); return;
+        e.preventDefault();
+        const typed = pop.query.trim();
+        const exact = options.find((o) => o.path === typed && !o.isNew);
+        // 只有用方向键/鼠标点过建议项，才当成「选择已有」；
+        // 直接打字后回车，如果输入的不是已有标签，就按新标签落下来。
+        const pick = (e.key === 'Tab' || pop.touched || !typed)
+          ? options[pop.index]
+          : (exact || { path: typed, isNew: true });
+        if (pick) applyTag(pick.path);
+        return;
       }
       if (e.key === 'Escape') { setPop(null); return; }
     }
@@ -620,12 +647,14 @@ function NoteEditor({
             <div
               key={o.path + i}
               className={`tag-pop-item ${i === pop.index ? 'on' : ''} ${o.isNew ? 'tag-pop-new' : ''}`}
+              onMouseEnter={() => setPop((p) => (p ? { ...p, index: i, touched: true } : p))}
               onMouseDown={(e) => { e.preventDefault(); applyTag(o.path); }}
             >
               <span>#{o.path}</span>
               {o.isNew ? <span className="cnt">新建</span> : <span className="cnt">{o.count}</span>}
             </div>
           ))}
+          <div className="tag-pop-hint">↑↓ 选已有 · 直接回车按当前输入新建</div>
         </div>
       )}
 
@@ -676,6 +705,7 @@ function copyTextOf(note) {
 function NoteCard({
   note, onEdit, onDelete, onOpen, onChain, onTranslate,
   editing, tagsFlat, onSaved, onCancelEdit, flash,
+  selectable, selected, onSelect,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [needsClamp, setNeedsClamp] = useState(false);
@@ -741,6 +771,11 @@ function NoteCard({
       data-note-id={note.id}
     >
       <div className="note-meta">
+        {selectable && (
+          <label className="note-select" onClick={(e) => e.stopPropagation()}>
+            <input type="checkbox" checked={selected} onChange={() => onSelect(note.id)} />
+          </label>
+        )}
         <span className="note-time">{fmtDateTime(note.createdAt)}</span>
         {note.translations && Object.keys(note.translations).length > 0 && <span className="chip">EN</span>}
 
@@ -1076,6 +1111,68 @@ export function NoteModal({ note, canEdit, initialView = 'zh', onClose, onLocate
   );
 }
 
+/* ---------------- 未分类批量加标签 ---------------- */
+function BatchTagDialog({ open, count, tags, onClose, onSubmit }) {
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) { setQ(''); setBusy(false); }
+  }, [open]);
+
+  const clean = q.trim().replace(/^#+/, '');
+  const hits = tags
+    .filter((t) => !clean || t.path.toLowerCase().includes(clean.toLowerCase()))
+    .slice(0, 8);
+  const exact = tags.some((t) => t.path === clean);
+
+  const submit = async () => {
+    if (!clean || busy) return;
+    setBusy(true);
+    try { await onSubmit(clean); } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={busy ? undefined : onClose}
+      head={<span>给 {count} 条未分类笔记加标签</span>}
+      foot={(
+        <>
+          <button type="button" className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose} disabled={busy}>取消</button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={submit} disabled={!clean || busy}>
+            {busy ? <><Spinner /> 加标签</> : '加标签'}
+          </button>
+        </>
+      )}
+    >
+      <input
+        className="input"
+        autoFocus
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
+        placeholder="#标签，输入新的也可以"
+      />
+      <div className="batch-sugg">
+        {hits.map((t) => (
+          <button
+            type="button"
+            key={t.path}
+            className={`chip chip-tag ${clean === t.path ? 'on' : ''}`}
+            onClick={() => setQ(t.path)}
+          >
+            #{t.path}<span className="cnt">{t.branch_count}</span>
+          </button>
+        ))}
+      </div>
+      <div className="small muted batch-hint">
+        {clean ? (exact ? `加到已有标签 #${clean}` : `会新建标签 #${clean}`) : '输入或选择一个标签'}
+      </div>
+    </Modal>
+  );
+}
+
 /* ---------------- 页面 ---------------- */
 export default function Stream() {
   const [params, setParams] = useSearchParams();
@@ -1093,9 +1190,12 @@ export default function Stream() {
   const [tagsFlat, setTagsFlat] = useState([]);
   const [savedId, setSavedId] = useState(null);
   const [flashId, setFlashId] = useState(null);   // 从链路/关联跳过来的那篇，在列表里闪一下
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState(new Set());
+  const [batchOpen, setBatchOpen] = useState(false);
   const sentinel = useRef(null);
   const toast = useToast();
-  const { refresh, boot } = useApp();
+  const { refresh, boot, tagsVersion, bumpTags } = useApp();
   const trashDays = boot?.trashDays || 30;
 
   /** 从搜索/回顾点过来时带 ?note=id：直接打开那篇的详情（不一定在当前筛选里） */
@@ -1134,10 +1234,15 @@ export default function Stream() {
 
   useEffect(() => {
     setItems([]); setCursor(null); setDone(false);
-    api.tags().then((d) => setTagsFlat(d.flat)).catch(() => {});
+    setSelectMode(false); setSelected(new Set()); setBatchOpen(false);
     load(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tag, untagged]);
+
+  // 标签增删后输入框的补全列表跟着刷新；不要跟筛选条件绑在一起，否则会重置列表
+  useEffect(() => {
+    api.tags().then((d) => setTagsFlat(d.flat)).catch(() => {});
+  }, [tagsVersion]);
 
   useEffect(() => {
     const el = sentinel.current;
@@ -1201,16 +1306,67 @@ export default function Stream() {
     }
   };
 
+  const toggleSelect = (id) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const selectAll = () => setSelected(new Set(items.map((n) => n.id)));
+
+  const cancelSelect = () => {
+    setSelectMode(false);
+    setSelected(new Set());
+    setBatchOpen(false);
+  };
+
+  const applyBatchTag = async (tag) => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    try {
+      const r = await api.batchTags({ ids, add: [tag] });
+      toast(`已给 ${r.notes} 条笔记加上 #${tag}`);
+      setItems((l) => l.filter((n) => !selected.has(n.id)));
+      setSelected(new Set());
+      setSelectMode(false);
+      setBatchOpen(false);
+      refresh();
+      bumpTags();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  };
+
   return (
-    <div className="page">
+    <div className={`page ${selectMode ? 'batch-on' : ''}`}>
       <div className="composer-dock">
         <Composer onCreated={onCreated} tagsFlat={tagsFlat} />
       </div>
+
+      {untagged && items.length > 0 && (
+        <div className="batch-toolbar">
+          <span className="small muted">
+            {selectMode ? '勾选要加标签的笔记' : '未分类的笔记可以批量整理'}
+          </span>
+          {!selectMode && (
+            <button type="button" className="btn btn-sm" onClick={() => setSelectMode(true)}>批量整理</button>
+          )}
+        </div>
+      )}
 
       {!untagged && !tag && items.length === 0 && !loading && (
         <div className="empty">
           <h3>记下第一句想法，剩下的交给观察台</h3>
           或者先去 <a href="/import" className="ghost-link">导入旧的 flomo 笔记</a>
+        </div>
+      )}
+
+      {untagged && !loading && items.length === 0 && (
+        <div className="empty">
+          <h3>没有未分类的笔记</h3>
+          都整理好了。
         </div>
       )}
 
@@ -1222,6 +1378,9 @@ export default function Stream() {
           tagsFlat={tagsFlat}
           editing={editingId === n.id}
           flash={flashId === n.id}
+          selectable={selectMode}
+          selected={selected.has(n.id)}
+          onSelect={toggleSelect}
           onEdit={(x) => setEditingId(x.id)}
           onCancelEdit={() => setEditingId(null)}
           onSaved={(x) => {
@@ -1260,6 +1419,40 @@ export default function Stream() {
           }}
         />
       )}
+
+      {selectMode && (
+        <div className="batch-bar">
+          <div className="batch-inner">
+            <span className="batch-count">已选 <b>{selected.size}</b> 条</span>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={selectAll}>全选</button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setSelected(new Set())}
+              disabled={!selected.size}
+            >
+              清空
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => setBatchOpen(true)}
+              disabled={!selected.size}
+            >
+              加标签
+            </button>
+            <button type="button" className="btn btn-sm" onClick={cancelSelect}>取消</button>
+          </div>
+        </div>
+      )}
+
+      <BatchTagDialog
+        open={batchOpen}
+        count={selected.size}
+        tags={tagsFlat}
+        onClose={() => setBatchOpen(false)}
+        onSubmit={applyBatchTag}
+      />
 
       <ConfirmDialog
         open={!!deleting}

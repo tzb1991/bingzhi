@@ -35,6 +35,15 @@ const json = (res, data, status = 200) => {
 
 const excerptOf = (body, n = 40) => String(body || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
+/** 标签输入归一化：去掉开头的 #、按 / 分成最多 3 层；非法字符直接判空，由调用方报错 */
+const cleanTagPath = (raw) => {
+  const s = String(raw || '').trim().replace(/^#+/, '');
+  const segs = s.split('/').map((x) => x.trim()).filter(Boolean).slice(0, 3);
+  if (!segs.length) return '';
+  if (segs.some((x) => /[\s#<>]/.test(x))) return '';
+  return segs.join('/');
+};
+
 /** 出链 / 入链。被删（软删）的笔记不出现，恢复后自动回来 */
 function linkLists(noteId) {
   const pick = (r) => ({ id: r.id, createdAt: r.created_at, excerpt: excerptOf(r.body_text) });
@@ -247,6 +256,78 @@ function updateNote(id, payload) {
     }
   }
   return noteOut(db.prepare('SELECT * FROM notes WHERE id=?').get(id));
+}
+
+/* ---------- 批量加标签 / 删除标签 ---------- */
+
+function batchTagNotes(payload) {
+  const ids = [...new Set((Array.isArray(payload.ids) ? payload.ids : []).map(String))].slice(0, 500);
+  const tags = [...new Set((Array.isArray(payload.add) ? payload.add : [])
+    .map(cleanTagPath)
+    .filter(Boolean))].slice(0, 10);
+  if (!ids.length) throw new HttpError(400, '没有选中笔记');
+  if (!tags.length) throw new HttpError(400, '请先选一个标签');
+
+  const valid = [];
+  for (const id of ids) {
+    if (db.prepare('SELECT 1 FROM notes WHERE id=? AND deleted_at IS NULL').get(id)) valid.push(id);
+  }
+  if (!valid.length) throw new HttpError(404, '选中的笔记都不在了');
+
+  const ins = db.prepare('INSERT OR IGNORE INTO note_tags(note_id,tag_path) VALUES(?,?)');
+  db.exec('BEGIN');
+  try {
+    for (const id of valid) {
+      for (const t of tags) ins.run(id, t);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  return { notes: valid.length, tags, counts: counts() };
+}
+
+/** 删除一个标签（含子标签）：先把笔记移到目标标签，再从这批笔记上摘掉整个分支。
+ *  mode = move（移到已有标签）/ new（新建标签）/ remove（只去掉标签，笔记可能变成未分类） */
+function deleteTag(payload) {
+  const tag = cleanTagPath(payload.tag);
+  if (!tag) throw new HttpError(400, '标签名不合法');
+  const mode = ['move', 'new', 'remove'].includes(payload.mode) ? payload.mode : 'remove';
+  let target = null;
+  if (mode !== 'remove') {
+    target = cleanTagPath(payload.target);
+    if (!target) throw new HttpError(400, '请填写目标标签');
+    if (target === tag || target.startsWith(`${tag}/`)) {
+      throw new HttpError(400, '不能移到自己或自己的子标签');
+    }
+  }
+
+  // 包含软删的笔记：标签删掉后，从回收站恢复也不该再回来
+  const affected = db.prepare(`SELECT DISTINCT note_id FROM note_tags
+    WHERE tag_path=? OR tag_path LIKE ?`).all(tag, `${tag}/%`).map((r) => r.note_id);
+  if (!affected.length) throw new HttpError(404, '这个标签下没有笔记');
+
+  if (mode === 'move') {
+    const exists = db.prepare('SELECT 1 FROM note_tags WHERE tag_path=? LIMIT 1').get(target);
+    if (!exists) throw new HttpError(400, '目标标签不存在，换一个或选「新建」');
+  }
+
+  const add = db.prepare('INSERT OR IGNORE INTO note_tags(note_id,tag_path) VALUES(?,?)');
+  const del = db.prepare(`DELETE FROM note_tags WHERE note_id=?
+    AND (tag_path=? OR tag_path LIKE ?)`);
+  db.exec('BEGIN');
+  try {
+    for (const noteId of affected) {
+      if (target) add.run(noteId, target);
+      del.run(noteId, tag, `${tag}/%`);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  return { removed: tag, mode, target, notes: affected.length, counts: counts() };
 }
 
 /* ---------- 报告 ---------- */
@@ -593,6 +674,9 @@ export async function handleApi(req, res, url) {
     const body = await readJson(req);
     return json(res, createNote(body), 201);
   }
+  if (p === '/notes/batch-tags' && method === 'POST') {
+    return json(res, batchTagNotes(await readJson(req)));
+  }
   let mm = m(/^\/notes\/([\w-]+)$/);
   if (mm) {
     const id = mm[1];
@@ -700,6 +784,9 @@ export async function handleApi(req, res, url) {
   }
 
   /* --- tags --- */
+  if (p === '/tags/delete' && method === 'POST') {
+    return json(res, deleteTag(await readJson(req)));
+  }
   if (p === '/tags' && method === 'GET') return json(res, { tree: tagTree(), flat: tagStats(), counts: counts() });
 
   /* --- 导入 --- */

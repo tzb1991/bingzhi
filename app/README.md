@@ -79,7 +79,7 @@ app/
 │       ├── textmarks.js    列表标记 / 标签分段的纯函数（无 DOM，可直接 node 跑）
 │       ├── dates.js        本地日期（搜索时间范围 / 统计热力图）
 │       ├── ui.jsx          toast / 抽屉 / 行内 markdown / 富文本白名单
-│       └── pages/          Stream / Search / Review / Stats / Observe / Report / Reports / ImportPage / Trash / Settings / Setup
+│       └── pages/          Stream / Search / Review / Stats / Tags / Observe / Report / Reports / ImportPage / Trash / Settings / Setup
 └── data/                   运行时数据（不是代码）
     ├── bingzhi.db          SQLite 库
     └── images/<noteId>/    图片按笔记分目录
@@ -115,6 +115,9 @@ app/
 - **搜索页 `/search`**：`GET /api/notes?q=&tag=&from=&to=`，正文与 `note_tags` 一起匹配（标签不在 `body_text` 里，必须单独搜）；`⌘K` / `Ctrl+K` 全局唤起，结果就地打开 `NoteModal`（只读），不离开结果页。
 - **回顾页 `/review`**：`GET /api/review?tag=&seed=`，按「日期 + 标签」做稳定随机，同一天同一标签回来还是同一组；`seed` 变化就是「换一批」；`onThisDay` 是同月同日的历史笔记。顶部「本周一页」由 `GET /api/weekly` 提供。
 - **统计页 `/stats`**：`GET /api/stats` 返回 `byDay`（近 365 天）、`byMonth`（12 个月）、`byTag`、`activeDays`、`currentStreak`、`longestStreak`；前端只负责画，不再另算一遍。
+- **标签管理 `/tags`**：`POST /api/tags/delete`，`mode = move / new / remove`；父标签会连同子标签一起处理，受影响笔记先加目标标签再摘掉整个分支。侧栏「标签」右侧「管理」进入。
+- **未分类批量加标签**：`/` 的 `?untagged=1` 视图可勾选多条，走 `POST /api/notes/batch-tags`；目标标签不存在时直接创建。新标签也会在下次 `GET /api/tags` 出现。
+- **写新标签**：输入 `#xxx` 时，若输入不是已有标签，建议列表高亮「新建」，直接回车按输入落下来；方向键/鼠标点过建议后才走选中的那个。标签仍是在保存笔记时落库。
 - **洞察回流**：报告里每条观察可 `POST /api/observations/:id/note`，写成一篇带 `#洞察` 的普通笔记并自动关联引用原文；`saved_note_id` 保证重复点击不再创建。`GET /api/weekly` 返回本周记录概况、最近一份洞察的 3 条结论 / 1 个反例 / 1 个提问、本周存下的洞察。
 - **报告删除**：生成中的报告 30 分钟内不能删；删除在一个事务里清掉观察、编号映射和 prompt。启动时会清理历史无主报告数据。
 - 三个页面共用 `web/src/dates.js` 的本地日期函数，避免 `toISOString` 的 UTC 差一天。
