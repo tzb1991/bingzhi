@@ -12,7 +12,7 @@
 - 开发：`cd app && npm run dev`（后端 8787 + vite 5173 代理 /api）
 - 测试：**暂无自动化测试**。CI 做三件事：后端 `node --check` 全量语法检查、`npm run build`、启动后请求 `/api/bootstrap` 冒烟
 - 命令行导入：`cd app && node server/import-cli.js <flomo 导出包目录>`
-- 备份：启动时自动快照到项目根下 `备份/`（每天一次，保留 7 天）；`BINGZHI_BACKUP_DIR` 可改位置，`BINGZHI_NO_BACKUP=1` 可关闭
+- 备份：启动时 + 常驻每 6 小时检查，每天最多一份，快照到项目根下 `备份/`（保留 7 天）；`BINGZHI_BACKUP_DIR` 可改位置，`BINGZHI_NO_BACKUP=1` 可关闭
 - 公开面：对外只公开 `app/` 与根目录的 README / LICENSE / AGENTS.md / CHANGELOG；产品文档、实验内核、真实语料、运行时数据与密钥由根 `.gitignore` 排除，**不得入库**
 
 ## 从零开始（模块索引为空时）

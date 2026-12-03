@@ -275,4 +275,8 @@ server.listen(PORT, host, () => {
 
   // 每天备份一次到项目根下的 备份/，失败只记一行，不影响使用
   backupOnceDaily().catch((e) => log.error(`备份失败：${e.message}`));
+  // 常驻服务可能几周不重启：每 6 小时检查一次；backupOnceDaily 自己判断今天有没有备份过
+  setInterval(() => {
+    backupOnceDaily().catch((e) => log.error(`定时备份失败：${e.message}`));
+  }, 6 * 3600_000).unref();
 });
