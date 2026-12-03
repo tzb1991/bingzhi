@@ -24,11 +24,11 @@ export default function Reports() {
   return (
     <div className="page page-wide">
       <div className="page-head">
-        <div className="page-title">报告</div>
+        <div className="page-title">历史洞察</div>
         <div className="page-desc">
           {quality ? `已积累 ${quality.angles} 个角度` : ''}
         </div>
-        <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => nav('/observe')}>新观察</button>
+        <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => nav('/observe')}>新洞察</button>
       </div>
 
       <div className="seg" style={{ marginBottom: 18 }}>
@@ -40,8 +40,8 @@ export default function Reports() {
 
       {items.length === 0 && (
         <div className="empty">
-          <h3>还没有报告</h3>
-          去 <Link to="/observe" className="ghost-link">观察台</Link> 跑第一次
+          <h3>还没有洞察</h3>
+          去 <Link to="/observe" className="ghost-link">AI 洞察</Link> 跑第一次
         </div>
       )}
 
@@ -55,11 +55,11 @@ export default function Reports() {
             <span className="small muted" style={{ marginLeft: 'auto' }}>{(r.createdAt || '').slice(0, 16)}</span>
           </div>
           <div className="small muted">
-            {r.noteCount} 条笔记 · {r.observations.length} 组观察
+            {r.noteCount} 条笔记 · {r.observations.length} 组结论
           </div>
           {r.observations[0]?.conclusion && (
             <div style={{ marginTop: 8, fontSize: 13.5, color: 'var(--ink-2)' }}>
-              观察 1：{r.observations[0].conclusion}
+              结论 1：{r.observations[0].conclusion}
             </div>
           )}
         </div>

@@ -152,12 +152,12 @@ function Sidebar({ open, onClose }) {
               <span>统计</span>
             </NavLink>
 
-            <div className="side-label">分析</div>
+            <div className="side-label">洞察</div>
             <NavLink to="/observe" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>观察台</span>
+              <span>AI 洞察</span>
             </NavLink>
             <NavLink to="/reports" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>报告</span>
+              <span>历史洞察</span>
               <span className="cnt">{boot?.counts?.reports ?? ''}</span>
             </NavLink>
 

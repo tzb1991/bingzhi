@@ -93,7 +93,7 @@ export default function Report() {
       <div className="page">
         <div className="notice">{err}</div>
         <div style={{ marginTop: 12 }}>
-          <button className="btn" onClick={() => nav('/reports')}>回报告列表</button>
+          <button className="btn" onClick={() => nav('/reports')}>回历史洞察</button>
         </div>
       </div>
     );

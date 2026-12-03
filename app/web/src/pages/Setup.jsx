@@ -131,9 +131,9 @@ export default function Setup() {
 
       {step === 3 && (
         <div className="card">
-          <div className="form-label">第三步 · 跑第一次观察</div>
+          <div className="form-label">第三步 · 跑第一次洞察</div>
           <div className="small muted" style={{ marginBottom: 14 }}>
-            观察器不是聊天框。它读一整段时间的全部笔记，输出带原文出处的结论，并强制写出反例。
+            AI 洞察不是聊天框。它读一整段时间的全部笔记，输出带原文出处的结论，并强制写出反例。
           </div>
           <div style={{ display: 'grid', gap: 10 }}>
             {(boot?.observers || []).map((o) => (
@@ -143,10 +143,10 @@ export default function Setup() {
                 <div className="obs-line">{o.oneLiner}</div>
               </div>
             ))}
-            {!boot?.observers?.length && <div className="small muted">还没有可用观察器</div>}
+            {!boot?.observers?.length && <div className="small muted">还没有可用的视角</div>}
           </div>
           <div style={{ marginTop: 16, display: 'flex', gap: 8 }}>
-            <button className="btn btn-primary" onClick={() => nav('/observe')}>去观察台</button>
+            <button className="btn btn-primary" onClick={() => nav('/observe')}>去 AI 洞察</button>
             <button className="btn btn-ghost" onClick={() => nav('/')}>先记一条</button>
           </div>
         </div>
@@ -156,7 +156,7 @@ export default function Setup() {
 }
 
 function Steps({ current }) {
-  const items = ['配 Key', '导入旧笔记', '跑第一次观察'];
+  const items = ['配 Key', '导入旧笔记', '跑第一次洞察'];
   return (
     <div style={{ display: 'flex', gap: 8, marginBottom: 22 }}>
       {items.map((t, i) => {

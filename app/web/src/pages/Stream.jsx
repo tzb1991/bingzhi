@@ -1358,7 +1358,7 @@ export default function Stream() {
 
       {!untagged && !tag && items.length === 0 && !loading && (
         <div className="empty">
-          <h3>记下第一句想法，剩下的交给观察台</h3>
+          <h3>记下第一句想法，剩下的交给 AI 洞察</h3>
           或者先去 <a href="/import" className="ghost-link">导入旧的 flomo 笔记</a>
         </div>
       )}

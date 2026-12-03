@@ -636,7 +636,7 @@ button.chain-toggle:hover { color: var(--accent-2); background: #fff; }
 .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(14, 36, 56, 0.12); font-weight: 550; }
 .seg-font button { padding: 3px 8px; }
 
-/* ---------- 观察台：一排视角卡片，点谁就跑谁 ---------- */
+/* ---------- AI 洞察：一排视角卡片，点谁就跑谁 ---------- */
 .obs-hero { margin: 26px 0 20px; }
 .obs-title { font-size: 26px; font-weight: 680; letter-spacing: -0.015em; margin: 0 0 10px; }
 .obs-title em { font-style: normal; color: var(--accent); }

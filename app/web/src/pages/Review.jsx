@@ -139,7 +139,7 @@ function WeeklyCard({
           </>
         ) : (
           <div className="weekly-empty">
-            本周还没有洞察。<button type="button" className="weekly-link" onClick={onObserve}>去观察台跑一次</button>，回来这里就是一页。
+            本周还没有洞察。<button type="button" className="weekly-link" onClick={onObserve}>去 AI 洞察跑一次</button>，回来这里就是一页。
           </div>
         )
       )}

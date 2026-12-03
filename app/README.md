@@ -74,7 +74,7 @@ app/
 │   └── watch.js            监听源码改动，自动 build + kickstart 重启
 ├── web/                    前端（React + Vite）
 │   └── src/
-│       ├── App.jsx         外壳 + 侧栏（全部/未分类/搜索/标签树/回看/观察台/报告…）
+│       ├── App.jsx         外壳 + 侧栏（全部/未分类/搜索/标签树/回看/AI 洞察/历史洞察…）
 │       ├── api.js          接口封装 + SSE
 │       ├── textmarks.js    列表标记 / 标签分段的纯函数（无 DOM，可直接 node 跑）
 │       ├── dates.js        本地日期（搜索时间范围 / 统计热力图）
