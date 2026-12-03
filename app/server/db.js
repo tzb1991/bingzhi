@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS observations (
   counter      TEXT,
   counter_note TEXT,
   selfcheck    TEXT,
+  saved_note_id TEXT,
   verdict      TEXT,
   verdict_note TEXT,
   verdict_at   TEXT,
@@ -158,6 +159,11 @@ db.exec(SCHEMA);
 const noteCols = db.prepare('PRAGMA table_info(notes)').all().map((c) => c.name);
 if (!noteCols.includes('font_size')) {
   db.exec("ALTER TABLE notes ADD COLUMN font_size TEXT NOT NULL DEFAULT 'md'");
+}
+
+const obsCols = db.prepare('PRAGMA table_info(observations)').all().map((c) => c.name);
+if (!obsCols.includes('saved_note_id')) {
+  db.exec('ALTER TABLE observations ADD COLUMN saved_note_id TEXT');
 }
 
 const p2 = (n) => String(n).padStart(2, '0');

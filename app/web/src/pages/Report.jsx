@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { Drawer, SafeHtml, InlineMd } from '../ui.jsx';
+import { Drawer, SafeHtml, InlineMd, useToast } from '../ui.jsx';
 
 function CiteChip({ no, cited, onOpen }) {
   const note = cited[no];
@@ -9,13 +9,14 @@ function CiteChip({ no, cited, onOpen }) {
   return <button className="cite" onClick={() => onOpen(note)}>[{no}]</button>;
 }
 
-function ObsBlock({ o, open, onToggle, cited, onOpenNote }) {
+function ObsBlock({ o, open, onToggle, cited, onOpenNote, onSave, onOpenSaved, saving }) {
   return (
     <div className="obs-block">
       <div className="obs-block-head" onClick={onToggle}>
         <span className="n">观察 {o.seq}</span>
         <span className="t">{o.title}</span>
         {o.angle_key && <span className="chip">{o.angle_key}</span>}
+        {o.savedNoteId && <span className="chip chip-tag">已存笔记</span>}
         <span className={`caret ${open ? 'open' : ''}`}>▶</span>
       </div>
 
@@ -55,6 +56,17 @@ function ObsBlock({ o, open, onToggle, cited, onOpenNote }) {
           </div>
 
           {o.selfcheck && <div className="selfcheck"><InlineMd text={o.selfcheck} /></div>}
+
+          <div className="obs-actions">
+            {o.savedNoteId
+              ? <button type="button" className="btn btn-sm" onClick={() => onOpenSaved(o.savedNoteId)}>打开已存笔记</button>
+              : (
+                <button type="button" className="btn btn-sm btn-accent" onClick={() => onSave(o)} disabled={saving}>
+                  {saving ? '正在存…' : '存成笔记'}
+                </button>
+              )}
+            <span className="small muted">存下后可在笔记流里搜索、回顾；引用的原文会自动关联</span>
+          </div>
         </>
       )}
     </div>
@@ -64,15 +76,33 @@ function ObsBlock({ o, open, onToggle, cited, onOpenNote }) {
 export default function Report() {
   const { id } = useParams();
   const nav = useNavigate();
+  const toast = useToast();
   const [rep, setRep] = useState(null);
   const [err, setErr] = useState(null);
   const [openIdx, setOpenIdx] = useState(0);
   const [openNote, setOpenNote] = useState(null);
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState('');
+  const [savingId, setSavingId] = useState(null);
 
   const load = () => api.report(id).then((r) => { setRep(r); setTitle(r.title); }).catch((e) => setErr(e.message));
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+
+  const saveInsight = async (o) => {
+    setSavingId(o.id);
+    try {
+      const r = await api.saveObservationNote(o.id);
+      setRep((prev) => ({
+        ...prev,
+        observations: prev.observations.map((x) => (x.id === o.id ? { ...x, savedNoteId: r.note.id } : x)),
+      }));
+      toast(r.existed ? '这条洞察之前已经存过笔记' : '已存成笔记，引用的原文已关联');
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   if (err) return <div className="page"><div className="notice">{err}</div></div>;
   if (!rep) return <div className="page empty">载入中…</div>;
@@ -149,6 +179,9 @@ export default function Report() {
           onToggle={() => setOpenIdx(openIdx === i ? -1 : i)}
           cited={cited}
           onOpenNote={setOpenNote}
+          onSave={saveInsight}
+          onOpenSaved={(nid) => nav(`/?note=${encodeURIComponent(nid)}`)}
+          saving={savingId === o.id}
         />
       ))}
 

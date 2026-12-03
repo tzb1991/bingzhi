@@ -252,11 +252,19 @@ function updateNote(id, payload) {
 /* ---------- 报告 ---------- */
 
 function reportOut(row, withMarkdown = false) {
-  const obs = db.prepare('SELECT id,seq,title,angle_key,conclusion,evidence,counter,counter_note,selfcheck FROM observations WHERE report_id=? ORDER BY seq').all(row.id)
+  const obs = db.prepare(`SELECT id,seq,title,angle_key,conclusion,evidence,counter,counter_note,selfcheck,saved_note_id
+      FROM observations WHERE report_id=? ORDER BY seq`).all(row.id)
     .map((o) => ({
-      ...o,
+      id: o.id,
+      seq: o.seq,
+      title: o.title,
+      angle_key: o.angle_key,
+      conclusion: o.conclusion,
+      counter_note: o.counter_note,
+      selfcheck: o.selfcheck,
       evidence: JSON.parse(o.evidence || '[]'),
       counter: JSON.parse(o.counter || '[]'),
+      savedNoteId: o.saved_note_id || null,
     }));
 
   // 「## 一个提问」段不在结构化观察里，从原始输出里单独取出来
@@ -306,6 +314,65 @@ function citationNotes(reportId, numbers) {
     out[no] = n ? noteOut(n) : null;
   }
   return out;
+}
+
+/* ---------- 洞察 → 笔记 ---------- */
+
+/** 把一条观察存成普通笔记：结论 + 证据 + 反例 + 自检，
+ *  并自动关联到引用的原文（note_links）。存过就返回原来那篇，不重复创建。 */
+function saveObservationNote(id) {
+  const o = db.prepare(`SELECT o.*, r.title AS report_title, r.window_label,
+      r.actual_start, r.actual_end
+    FROM observations o JOIN reports r ON r.id=o.report_id WHERE o.id=?`).get(id);
+  if (!o) throw new HttpError(404, '这条洞察不存在');
+
+  if (o.saved_note_id) {
+    const saved = db.prepare('SELECT * FROM notes WHERE id=? AND deleted_at IS NULL').get(o.saved_note_id);
+    if (saved) return { note: noteOut(saved), existed: true };
+    // 之前存的那篇进了回收站：清掉指针，允许重新存一份
+    db.prepare('UPDATE observations SET saved_note_id=NULL WHERE id=?').run(id);
+  }
+
+  const evidence = JSON.parse(o.evidence || '[]');
+  const counter = JSON.parse(o.counter || '[]');
+  const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const lines = [
+    '#洞察',
+    '',
+    `**${flat(o.conclusion) || o.title}**`,
+    `来自「${flat(o.report_title)}」· ${o.window_label}${o.actual_start ? ` · ${o.actual_start} ~ ${o.actual_end}` : ''}`,
+    '',
+  ];
+
+  const pushItems = (label, items) => {
+    const rows = items.filter((e) => flat(e.quote) || flat(e.why));
+    if (!rows.length) return;
+    lines.push(`**${label}**`);
+    for (const e of rows) {
+      const quote = flat(e.quote);
+      const why = flat(e.why);
+      lines.push(`- ${quote ? `[${e.no}] 「${quote}」` : `[${e.no}]`}${why ? ` → ${why}` : ''}`);
+    }
+    lines.push('');
+  };
+  pushItems('证据', evidence);
+  if (counter.length) pushItems('反例', counter);
+  else if (o.counter_note) lines.push('**反例**', `- ${flat(o.counter_note)}`, '');
+  if (o.selfcheck) lines.push('**自检**', `- ${flat(o.selfcheck)}`, '');
+  if (o.angle_key) lines.push(`（角度：${flat(o.angle_key)}）`, '');
+
+  // [N] → report_notes → note_id，存成真正的关联边，而不是一段文字
+  const linked = [];
+  for (const e of [...evidence, ...counter]) {
+    const no = Number(e?.no);
+    if (!Number.isInteger(no)) continue;
+    const rn = db.prepare('SELECT note_id FROM report_notes WHERE report_id=? AND no=?').get(o.report_id, no);
+    if (rn && !linked.includes(rn.note_id)) linked.push(rn.note_id);
+  }
+
+  const note = createNote({ body: lines.join('\n'), links: linked.slice(0, 30) });
+  db.prepare('UPDATE observations SET saved_note_id=? WHERE id=?').run(note.id, id);
+  return { note, existed: false };
 }
 
 /* ---------- 回顾 / 统计 ---------- */
@@ -435,6 +502,64 @@ function statsPayload() {
   };
 }
 
+/** 本周一页：本周写了多少 + 最近一份洞察里最好的 3 条结论、1 个反例、1 个提问。
+ *  不重新跑模型，先把已有的洞察接进每天的回顾里。 */
+function weeklyPayload() {
+  const today = ymd();
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  const offset = (d.getDay() + 6) % 7; // 周一 = 0
+  const startDate = new Date(d);
+  startDate.setDate(startDate.getDate() - offset);
+  const weekStart = ymd(startDate);
+
+  const stats = db.prepare(`SELECT COUNT(*) c, COALESCE(SUM(char_count),0) chars,
+      COUNT(DISTINCT day) days FROM notes
+      WHERE deleted_at IS NULL AND day >= ? AND day <= ?`).get(weekStart, today);
+
+  const topTags = db.prepare(`SELECT t.tag_path p, COUNT(*) c FROM note_tags t
+      JOIN notes n ON n.id=t.note_id
+      WHERE n.deleted_at IS NULL AND n.day >= ? AND n.day <= ?
+      GROUP BY p ORDER BY c DESC, p ASC LIMIT 6`).all(weekStart, today);
+
+  const row = db.prepare(`SELECT * FROM reports WHERE status LIKE 'done%'
+      ORDER BY created_at DESC LIMIT 1`).get();
+  let latestReport = null;
+  if (row) {
+    const rep = reportOut(row);
+    latestReport = {
+      id: rep.id,
+      title: rep.title,
+      observerId: rep.observerId,
+      windowLabel: rep.windowLabel,
+      actualStart: rep.actualStart,
+      actualEnd: rep.actualEnd,
+      createdAt: rep.createdAt,
+      isThisWeek: row.created_at.slice(0, 10) >= weekStart,
+      question: rep.question,
+      observations: rep.observations.slice(0, 3).map((o) => ({
+        id: o.id,
+        seq: o.seq,
+        title: o.title,
+        conclusion: o.conclusion,
+        angleKey: o.angle_key,
+        evidenceCount: o.evidence.length,
+        counter: o.counter,
+        counterNote: o.counter_note,
+        savedNoteId: o.savedNoteId,
+      })),
+    };
+  }
+
+  // 本周通过「存成笔记」落下来的洞察；#洞察 是保存时写入的标签
+  const savedInsights = db.prepare(`SELECT n.* FROM notes n
+      JOIN note_tags t ON t.note_id=n.id
+      WHERE n.deleted_at IS NULL AND t.tag_path='洞察' AND n.day >= ? AND n.day <= ?
+      ORDER BY n.created_at DESC LIMIT 5`).all(weekStart, today).map((r) => noteOut(r));
+
+  return { weekStart, weekEnd: today, stats, topTags, latestReport, savedInsights };
+}
+
 /* ---------- 路由 ---------- */
 
 export async function handleApi(req, res, url) {
@@ -481,6 +606,13 @@ export async function handleApi(req, res, url) {
       db.prepare('UPDATE notes SET deleted_at=? WHERE id=?').run(now(), id);
       return json(res, { ok: true });
     }
+  }
+
+  /* --- 洞察 → 笔记：把一条观察存成普通笔记，并关联回原文 --- */
+  mm = m(/^\/observations\/([\w-]+)\/note$/);
+  if (mm && method === 'POST') {
+    const result = saveObservationNote(mm[1]);
+    return json(res, result, result.existed ? 200 : 201);
   }
 
   /* --- 关联：一篇笔记指向另一篇。只存边，不改正文 --- */
@@ -543,6 +675,7 @@ export async function handleApi(req, res, url) {
 
   /* --- 回顾：每日一组 + 往年今日 --- */
   if (p === '/review' && method === 'GET') return json(res, reviewPayload(q));
+  if (p === '/weekly' && method === 'GET') return json(res, weeklyPayload());
 
   /* --- 回收站 --- */
   if (p === '/trash' && method === 'GET') {

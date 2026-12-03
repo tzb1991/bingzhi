@@ -57,6 +57,107 @@ function ReviewCard({ note, onOpen }) {
   );
 }
 
+/** 本周一页：本周写了多少 + 最近一份洞察里的 3 条结论、1 个反例、1 个提问。
+ *  不重新跑模型，只把已有的洞察接进每天的回顾里。 */
+function WeeklyCard({
+  data, open, onToggle, onOpenReport, onOpenNote, onOpenTag, onObserve, onSave, savingId,
+}) {
+  const rep = data.latestReport;
+  const counterObs = rep?.observations?.find((o) => o.counter?.length || o.counterNote);
+  const counter = counterObs?.counter?.[0];
+  const counterText = counter
+    ? `[${counter.no}] 「${counter.quote}」${counter.why ? ` → ${counter.why}` : ''}`
+    : counterObs?.counterNote;
+
+  return (
+    <section className="weekly">
+      <div className="weekly-head">
+        <div>
+          <div className="weekly-kicker">本周一页</div>
+          <div className="small muted">{data.weekStart} ~ {data.weekEnd}</div>
+        </div>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onToggle}>
+          {open ? '收起' : '展开'}
+        </button>
+      </div>
+
+      <div className="weekly-line">
+        <span><b>{data.stats.c}</b> 条</span>
+        <span className="sep">·</span>
+        <span><b>{(data.stats.chars || 0).toLocaleString()}</b> 字</span>
+        <span className="sep">·</span>
+        <span><b>{data.stats.days}</b> 天有记录</span>
+        {data.topTags.map((t) => (
+          <button type="button" key={t.p} className="weekly-tag" onClick={() => onOpenTag(t.p)}>#{t.p}</button>
+        ))}
+      </div>
+
+      {open && (
+        rep ? (
+          <>
+            <div className="weekly-report">
+              <span className="small muted">最近一份洞察</span>
+              <span className="weekly-report-name">{rep.title}</span>
+              <span className="chip">{rep.windowLabel}</span>
+              {!rep.isThisWeek && <span className="chip chip-warn">上一份</span>}
+              <button type="button" className="weekly-link" onClick={() => onOpenReport(rep.id)}>看完整报告</button>
+            </div>
+
+            <div className="weekly-obs-list">
+              {rep.observations.map((o) => (
+                <div className="weekly-obs" key={o.id}>
+                  <div className="weekly-obs-top">
+                    <span className="weekly-obs-title">{o.title}</span>
+                    <span className="small muted">{o.evidenceCount} 条证据</span>
+                    {o.savedNoteId
+                      ? <button type="button" className="weekly-link" onClick={() => onOpenNote(o.savedNoteId)}>已存笔记</button>
+                      : (
+                        <button type="button" className="weekly-save" onClick={() => onSave(o)} disabled={savingId === o.id}>
+                          {savingId === o.id ? '存…' : '存成笔记'}
+                        </button>
+                      )}
+                  </div>
+                  <div className="weekly-obs-conclusion">{o.conclusion || '（这条没有结论句）'}</div>
+                </div>
+              ))}
+              {!rep.observations.length && <div className="small muted">这份报告没有结构化观察，去完整报告里看原文。</div>}
+            </div>
+
+            {counterText && (
+              <div className="weekly-counter">
+                <span className="weekly-label">反例</span>
+                <span>{counterText}</span>
+              </div>
+            )}
+
+            {rep.question && (
+              <div className="weekly-question">
+                <span className="weekly-label">一个提问</span>
+                <span>{rep.question}</span>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="weekly-empty">
+            本周还没有洞察。<button type="button" className="weekly-link" onClick={onObserve}>去观察台跑一次</button>，回来这里就是一页。
+          </div>
+        )
+      )}
+
+      {data.savedInsights?.length > 0 && (
+        <div className="weekly-saved">
+          <span className="small muted">本周存下的洞察</span>
+          {data.savedInsights.map((n) => (
+            <button type="button" key={n.id} className="chip chip-tag" onClick={() => onOpenNote(n.id)}>
+              {n.createdAt.slice(5, 10)} · {excerptOf(n.bodyText, 18)}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function Review() {
   const nav = useNavigate();
   const toast = useToast();
@@ -69,8 +170,16 @@ export default function Review() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [active, setActive] = useState(null);
+  const [weekly, setWeekly] = useState(null);
+  const [weeklyOpen, setWeeklyOpen] = useState(true);
+  const [savingId, setSavingId] = useState(null);
 
   useEffect(() => { api.tags().then((d) => setTags(d.flat)).catch(() => {}); }, []);
+  useEffect(() => {
+    let alive = true;
+    api.weekly().then((r) => { if (alive) setWeekly(r); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -106,6 +215,33 @@ export default function Review() {
   const openChain = async (id) => {
     try { setActive(await api.note(id)); } catch (e) { toast(e.message, 'err'); }
   };
+
+  const saveWeeklyInsight = async (o) => {
+    setSavingId(o.id);
+    try {
+      const r = await api.saveObservationNote(o.id);
+      setWeekly((w) => {
+        if (!w?.latestReport) return w;
+        const already = (w.savedInsights || []).some((n) => n.id === r.note.id);
+        return {
+          ...w,
+          latestReport: {
+            ...w.latestReport,
+            observations: w.latestReport.observations.map((x) => (
+              x.id === o.id ? { ...x, savedNoteId: r.note.id } : x
+            )),
+          },
+          savedInsights: already ? w.savedInsights : [r.note, ...(w.savedInsights || [])].slice(0, 5),
+        };
+      });
+      toast(r.existed ? '这条洞察之前已经存过笔记' : '已存成笔记，引用的原文已关联');
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const daily = data?.daily || [];
   const onThisDay = data?.onThisDay || [];
 
@@ -117,6 +253,20 @@ export default function Review() {
           {data ? `从 ${data.candidateCount} 条里翻 ${daily.length} 条` : '随机翻几条旧笔记'}
         </span>
       </div>
+
+      {weekly && (
+        <WeeklyCard
+          data={weekly}
+          open={weeklyOpen}
+          onToggle={() => setWeeklyOpen((v) => !v)}
+          onOpenReport={(rid) => nav(`/reports/${rid}`)}
+          onOpenNote={openChain}
+          onOpenTag={(t) => nav(`/?tag=${encodeURIComponent(t)}`)}
+          onObserve={() => nav('/observe?window=week')}
+          onSave={saveWeeklyInsight}
+          savingId={savingId}
+        />
+      )}
 
       <div className="review-bar">
         <select
