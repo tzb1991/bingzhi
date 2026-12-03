@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PORT, WEB_DIST, IMAGE_DIR, PRODUCT_NAME } from './config.js';
-import db, { getSetting, counts, purgeOldTrash, seedFromPrototype } from './db.js';
+import db, { getSetting, counts, purgeOldTrash, cleanupOrphanReports, seedFromPrototype } from './db.js';
 import { handleApi, HttpError } from './api.js';
 import { backupOnceDaily } from './backup.js';
 import { log, logPath } from './log.js';
@@ -238,6 +238,16 @@ try {
   if (purged) log.info(`回收站清理：${purged} 条超过 30 天的笔记已彻底删除`);
 } catch (e) {
   log.error('回收站清理失败', e);
+}
+
+// 历史无主报告数据：报告壳已删、观察/prompt 还留着，读库时只会让页面 404
+try {
+  const orphan = cleanupOrphanReports();
+  if (orphan.obs || orphan.prompts || orphan.rn) {
+    log.info(`清理无主报告数据：观察 ${orphan.obs} 条 / prompt ${orphan.prompts} 条 / 编号 ${orphan.rn} 条`);
+  }
+} catch (e) {
+  log.error('清理无主报告数据失败', e);
 }
 
 server.on('error', (e) => {

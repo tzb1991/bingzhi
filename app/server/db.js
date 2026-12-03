@@ -307,6 +307,15 @@ export function purgeOldTrash() {
   return rows.length;
 }
 
+/** 删除报告时如果生成任务还没结束，后台完成后的观察会以无主数据写回库；
+ *  启动时清一次，避免它们永远占着库、让页面找不到对应的报告。 */
+export function cleanupOrphanReports() {
+  const obs = db.prepare('DELETE FROM observations WHERE report_id NOT IN (SELECT id FROM reports)').run().changes;
+  const prompts = db.prepare('DELETE FROM prompts_used WHERE report_id IS NOT NULL AND report_id NOT IN (SELECT id FROM reports)').run().changes;
+  const rn = db.prepare('DELETE FROM report_notes WHERE report_id NOT IN (SELECT id FROM reports)').run().changes;
+  return { obs, prompts, rn };
+}
+
 export function hardDeleteNote(id) {
   db.prepare('DELETE FROM note_tags WHERE note_id=?').run(id);
   db.prepare('DELETE FROM note_images WHERE note_id=?').run(id);

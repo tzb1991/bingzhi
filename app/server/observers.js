@@ -422,6 +422,13 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
   if (!raws.length) status = 'failed';
   else if (raws.length < batches.length) status = 'partial';
 
+  // 生成期间报告被删：不要再写观察/prompt，否则会留下一堆无主数据，
+  // 下次打开那个 id 只会看到「报告不存在」。
+  if (!db.prepare('SELECT 1 FROM reports WHERE id=?').get(reportId)) {
+    onEvent({ type: 'error', message: '这份报告在生成过程中被删除了，结果没有保存', code: 'deleted' });
+    return reportId;
+  }
+
   // 校验与结构检查：每批单独校验（编号本来就是全局的），再把结果合起来
   const bodies = notes.map((n) => n.body_text || '');
   const maxNo = notes.length;

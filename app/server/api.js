@@ -837,9 +837,25 @@ export async function handleApi(req, res, url) {
       return json(res, { ok: true });
     }
     if (method === 'DELETE') {
-      db.prepare('DELETE FROM observations WHERE report_id=?').run(id);
-      db.prepare('DELETE FROM report_notes WHERE report_id=?').run(id);
-      db.prepare('DELETE FROM reports WHERE id=?').run(id);
+      // 生成中的报告先别删：删了报告壳，后台完成后的观察会以无主数据写回来，
+      // 再打开这个 id 就只能是「报告不存在」。超过 30 分钟视为卡死，允许删。
+      if (row.status === 'running') {
+        const age = Date.now() - new Date(String(row.created_at).replace(' ', 'T')).getTime();
+        if (!(age > 30 * 60_000)) {
+          throw new HttpError(409, '报告还在生成，等它完成或 30 分钟后再删');
+        }
+      }
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM observations WHERE report_id=?').run(id);
+        db.prepare('DELETE FROM report_notes WHERE report_id=?').run(id);
+        db.prepare('DELETE FROM prompts_used WHERE report_id=?').run(id);
+        db.prepare('DELETE FROM reports WHERE id=?').run(id);
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
       return json(res, { ok: true });
     }
   }

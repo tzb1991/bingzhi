@@ -104,7 +104,16 @@ export default function Report() {
     }
   };
 
-  if (err) return <div className="page"><div className="notice">{err}</div></div>;
+  if (err) {
+    return (
+      <div className="page">
+        <div className="notice">{err}</div>
+        <div style={{ marginTop: 12 }}>
+          <button className="btn" onClick={() => nav('/reports')}>回报告列表</button>
+        </div>
+      </div>
+    );
+  }
   if (!rep) return <div className="page empty">载入中…</div>;
 
   const cited = {};
@@ -132,9 +141,17 @@ export default function Report() {
             <button className="btn btn-sm" onClick={() => setRenaming((v) => !v)}>改名</button>
             <button
               className="btn btn-sm btn-danger"
+              disabled={rep.status === 'running'}
+              title={rep.status === 'running' ? '报告还在生成，暂时不能删除' : ''}
               onClick={async () => {
+                if (rep.status === 'running') return;
                 if (!confirm('删除这份报告？（笔记不受影响）')) return;
-                await api.deleteReport(id); nav('/reports');
+                try {
+                  await api.deleteReport(id);
+                  nav('/reports');
+                } catch (e) {
+                  toast(e.message, 'err');
+                }
               }}
             >删除</button>
           </span>
@@ -147,7 +164,12 @@ export default function Report() {
         )}
       </div>
 
-      {rep.status !== 'done' && (
+      {rep.status === 'running' && (
+        <div className="notice notice-info">
+          这份报告还在生成，完成后刷新页面再看；生成中不能删除。
+        </div>
+      )}
+      {rep.status !== 'done' && rep.status !== 'running' && (
         <div className="notice">
           <strong>这份报告没有正常完成（{rep.status}）。</strong>
           {rep.error || ''} 已生成的部分仍可阅读，但不足以下判断，建议重跑。

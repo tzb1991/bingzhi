@@ -116,6 +116,7 @@ app/
 - **回顾页 `/review`**：`GET /api/review?tag=&seed=`，按「日期 + 标签」做稳定随机，同一天同一标签回来还是同一组；`seed` 变化就是「换一批」；`onThisDay` 是同月同日的历史笔记。顶部「本周一页」由 `GET /api/weekly` 提供。
 - **统计页 `/stats`**：`GET /api/stats` 返回 `byDay`（近 365 天）、`byMonth`（12 个月）、`byTag`、`activeDays`、`currentStreak`、`longestStreak`；前端只负责画，不再另算一遍。
 - **洞察回流**：报告里每条观察可 `POST /api/observations/:id/note`，写成一篇带 `#洞察` 的普通笔记并自动关联引用原文；`saved_note_id` 保证重复点击不再创建。`GET /api/weekly` 返回本周记录概况、最近一份洞察的 3 条结论 / 1 个反例 / 1 个提问、本周存下的洞察。
+- **报告删除**：生成中的报告 30 分钟内不能删；删除在一个事务里清掉观察、编号映射和 prompt。启动时会清理历史无主报告数据。
 - 三个页面共用 `web/src/dates.js` 的本地日期函数，避免 `toISOString` 的 UTC 差一天。
 
 ## 加一个观察器
