@@ -229,6 +229,19 @@ input, textarea, select { font: inherit; color: inherit; }
   z-index: 1;
 }
 .composer-inner { padding: 10px 12px 0; position: relative; }
+/* 草稿恢复提示：一条安静的状态条，不抢「现在的想法是…」的位置 */
+.composer-draft {
+  display: flex; align-items: center; gap: 10px;
+  margin: 8px 12px 0; padding: 5px 10px;
+  background: var(--accent-soft); border-radius: 8px;
+  font-size: 12px; line-height: 1.5; color: var(--accent-2);
+}
+.composer-draft .draft-drop {
+  margin-left: auto; padding: 0; border: 0; background: none;
+  font: inherit; color: var(--ink-3); cursor: pointer;
+}
+.composer-draft .draft-drop:hover { color: var(--danger); }
+.composer-inline .composer-draft { margin: 0 0 8px; }
 /* 高亮层：正文原色，标签上色，列表标记变灰。textarea 自己的字透明，只留光标 */
 .composer-ghost {
   position: absolute; top: 10px; left: 12px; right: 12px; z-index: 0;

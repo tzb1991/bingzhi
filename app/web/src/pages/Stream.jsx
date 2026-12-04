@@ -8,6 +8,7 @@ import { useApp } from '../App.jsx';
 import {
   UL_MARKS, OL_MARKS, splitLine, nextMarkOf, applyListBlock, segmentsOf, htmlWithTags,
 } from '../textmarks.js';
+import { readDraft, writeDraft, clearDraft } from '../drafts.js';
 
 /* ---------------- 输入框 ---------------- */
 
@@ -60,6 +61,16 @@ const excerptOf = (n, len = 46) => {
   return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, len) || '（仅图片）';
 };
 const shortTime = (s) => (s ? `${s.slice(5, 10)} ${s.slice(11, 16)}` : '');
+
+/** 草稿是多久以前的：只给个大概，不报精确到秒 */
+const agoText = (ts) => {
+  const min = Math.max(0, Math.round((Date.now() - ts) / 60000));
+  if (min < 1) return '刚刚';
+  if (min < 60) return `${min} 分钟前`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} 小时前`;
+  return `${Math.round(h / 24)} 天前`;
+};
 
 const IconLink = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
@@ -188,15 +199,29 @@ function NoteEditor({
 }) {
   const editing = !!note;
   const baseline = bodyWithTags(note);
-  const [text, setText] = useState(baseline);
-  const [images, setImages] = useState([]);       // 新建时才收集新图；编辑不改图片
-  const [fontSize, setFontSize] = useState(note?.fontSize || 'md');
+  const draftKey = editing ? note.id : null;
+  const origLinks = (note?.links || []).map((l) => ({ id: l.id, createdAt: l.createdAt, excerpt: l.excerpt }));
+  const origLinkIds = origLinks.map((l) => l.id);
+  const origFont = note?.fontSize || 'md';
+  /* 进编辑器这一刻读一次草稿：有就铺回输入框，并给一条可丢弃的提示。
+     编辑态下草稿和原文没差别就当没有，免得每次点编辑都冒出一条没用的提醒 */
+  const [draft] = useState(() => {
+    const d = readDraft(draftKey);
+    if (!d) return null;
+    if (!editing) return d;
+    const sameLinks = d.links.length === origLinkIds.length && d.links.every((l) => origLinkIds.includes(l.id));
+    return d.text === baseline && sameLinks && d.fontSize === origFont ? null : d;
+  });
+  const [draftAt, setDraftAt] = useState(draft ? draft.at : 0);
+  const [text, setText] = useState(() => (draft ? draft.text : baseline));
+  const [images, setImages] = useState(() => (draft ? draft.images : []));  // 新建时才收集新图；编辑不改图片
+  const [fontSize, setFontSize] = useState(() => (draft ? draft.fontSize : origFont));
   const [aaOpen, setAaOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pop, setPop] = useState(null);           // {query, index, start, end}
   // 组字期间照常分色；只有输入法把预编辑字留在 DOM 没进 state 时才退回普通显示
   const [imeLag, setImeLag] = useState(false);
-  const [links, setLinks] = useState(() => (note?.links || []).map((l) => ({ id: l.id, createdAt: l.createdAt, excerpt: l.excerpt })));
+  const [links, setLinks] = useState(() => (draft ? draft.links : origLinks));
   const [pickerOpen, setPickerOpen] = useState(false);
   const [askDiscard, setAskDiscard] = useState(false);
   const atRef = useRef(null);                     // 唤起选择器时那个 @ 的位置
@@ -206,13 +231,58 @@ function NoteEditor({
   const toast = useToast();
 
   const linkIds = links.map((l) => l.id);
-  const origLinkIds = (note?.links || []).map((l) => l.id);
   const dirty = editing && (
     text !== baseline
     || fontSize !== (note.fontSize || 'md')
     || linkIds.length !== origLinkIds.length
     || linkIds.some((id) => !origLinkIds.includes(id))
   );
+
+  /* 草稿只写 localStorage：内容与基线一样就清掉，提交、放弃时也清，
+     免得下次进来自动铺回一份已经不需要的文本 */
+  const liveRef = useRef(null);
+  liveRef.current = { text, fontSize, images, links };
+  const metaRef = useRef(null);
+  metaRef.current = { editing, draftKey, baseline, origLinkIds, origFont };
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  /* 这份草稿是不是本输入框写下的：空输入框不该去清别人（另一个标签页、
+     上次恢复出来又还没动过）留下的草稿，只有自己写过/恢复过才负责清 */
+  const ownsDraftRef = useRef(Boolean(draft));
+
+  const saveDraft = useCallback(() => {
+    const m = metaRef.current;
+    const v = liveRef.current;
+    if (!m || !v || busyRef.current) return;
+    const sameLinks = v.links.length === m.origLinkIds.length && v.links.every((l) => m.origLinkIds.includes(l.id));
+    const meaningful = m.editing
+      ? !(v.text === m.baseline && sameLinks && v.fontSize === m.origFont)
+      : Boolean(v.text.trim() || v.images.length || v.links.length);
+    if (meaningful) {
+      writeDraft(m.draftKey, v);
+      ownsDraftRef.current = true;
+    } else if (ownsDraftRef.current) {
+      clearDraft(m.draftKey);
+      ownsDraftRef.current = false;
+    }
+  }, []);
+
+  // 打字停下 500ms 落一次；关页面、手机切后台时再同步落一次（崩溃也留得住）
+  useEffect(() => {
+    const t = setTimeout(saveDraft, 500);
+    return () => clearTimeout(t);
+  }, [text, fontSize, images, links, saveDraft]);
+
+  useEffect(() => {
+    const onHide = () => saveDraft();
+    const onVisibility = () => { if (document.visibilityState === 'hidden') saveDraft(); };
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [saveDraft]);
 
   const autoGrow = (ratio) => {
     const el = ref.current;
@@ -227,6 +297,24 @@ function NoteEditor({
   const writeText = (next) => {
     if (ref.current) ref.current.value = next;
     setText(next);
+  };
+
+  /** 丢弃恢复出来的草稿：编辑态退回原文，新建态退回空框 */
+  const dropDraft = () => {
+    clearDraft(draftKey);
+    ownsDraftRef.current = false;
+    setDraftAt(0);
+    if (editing) {
+      writeText(baseline);
+      setFontSize(origFont);
+      setLinks(origLinks);
+    } else {
+      writeText('');
+      setImages([]);
+      setLinks([]);
+      setFontSize('md');
+    }
+    requestAnimationFrame(() => autoGrow());
   };
 
   // 挂载：编辑态把光标放到末尾，接着往下写就行
@@ -459,6 +547,8 @@ function NoteEditor({
     setBusy(true);
     try {
       await onSubmit({ body: text, fontSize, images: images.map((i) => i.token), links: linkIds });
+      clearDraft(draftKey);
+      ownsDraftRef.current = false;
       if (!editing) {
         setText(''); setImages([]); setLinks([]); setPop(null); setAaOpen(false); setFontSize('md');
         if (ghostRef.current) ghostRef.current.style.transform = '';
@@ -487,6 +577,12 @@ function NoteEditor({
 
   return (
     <div className={`composer ${editing ? 'composer-inline' : ''}`}>
+      {draftAt > 0 && (
+        <div className="composer-draft">
+          <span>上次没记完的草稿（{agoText(draftAt)}）已恢复</span>
+          <button type="button" className="draft-drop" onClick={dropDraft}>丢弃</button>
+        </div>
+      )}
       <div className="composer-inner">
         {!imeLag && (
           <div className="composer-ghost" ref={ghostRef} aria-hidden="true" style={{ fontSize: FONT_PX[fontSize] }}>
@@ -665,7 +761,7 @@ function NoteEditor({
         confirmText="放弃修改"
         cancelText="继续编辑"
         onCancel={() => setAskDiscard(false)}
-        onConfirm={() => { setAskDiscard(false); onCancel?.(); }}
+        onConfirm={() => { setAskDiscard(false); clearDraft(draftKey); onCancel?.(); }}
       />
     </div>
   );
