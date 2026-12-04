@@ -79,6 +79,7 @@ app/
 │       ├── textmarks.js    列表标记 / 标签分段的纯函数（无 DOM，可直接 node 跑）
 │       ├── dates.js        本地日期（搜索时间范围 / 统计热力图）
 │       ├── drafts.js       写作草稿的本地存取（localStorage，按笔记 id 分开，7 天过期）
+│       ├── draft-history.js 编辑快照（IndexedDB，单篇 20 版，7 天过期）
 │       ├── ui.jsx          toast / 抽屉 / 行内 markdown / 富文本白名单
 │       └── pages/          Stream / Search / Review / Stats / Tags / Observe / Report / Reports / ImportPage / Trash / Settings / Setup
 └── data/                   运行时数据（不是代码）
@@ -118,6 +119,7 @@ app/
 - 关掉页面、浏览器崩了、手机切后台被杀，下次进到同一个输入框自动铺回来，顶部一条「上次没记完的草稿（3 分钟前）已恢复」，不想要就点「丢弃」
 - 提交成功、点「放弃修改」，或者把内容改回和原文一样时，草稿立刻清掉；超过 7 天自动作废
 - 只在当前浏览器，不同步到别的设备；空的输入框不会去清掉另一个标签页留下的草稿
+- 改已有笔记时另在 IndexedDB 里留最近 20 版（停下 2 秒存一版），工具条上的「历史」可以看、可以回退；回退前会先把当前这版补存一版，退错了还能再退回来。快照只在本机、7 天过期，不进库也不进备份
 
 ## 搜索、回顾、统计
 

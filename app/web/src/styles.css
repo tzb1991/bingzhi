@@ -242,6 +242,21 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .composer-draft .draft-drop:hover { color: var(--danger); }
 .composer-inline .composer-draft { margin: 0 0 8px; }
+/* 编辑快照：每行一版，点一行回退 */
+.history-list { display: flex; flex-direction: column; gap: 6px; max-height: 56vh; overflow: auto; }
+.history-item {
+  display: flex; align-items: baseline; gap: 10px; width: 100%;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); text-align: left; font: inherit; cursor: pointer;
+}
+.history-item:hover { border-color: var(--accent); background: var(--accent-soft); }
+.history-time { flex: 0 0 auto; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.history-text {
+  flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.history-go { flex: 0 0 auto; font-size: 12px; color: var(--accent-2); }
+.history-empty { padding: 16px 4px; font-size: 13px; color: var(--ink-3); line-height: 1.7; }
 /* 高亮层：正文原色，标签上色，列表标记变灰。textarea 自己的字透明，只留光标 */
 .composer-ghost {
   position: absolute; top: 10px; left: 12px; right: 12px; z-index: 0;

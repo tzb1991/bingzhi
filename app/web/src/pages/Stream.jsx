@@ -9,6 +9,7 @@ import {
   UL_MARKS, OL_MARKS, splitLine, nextMarkOf, applyListBlock, segmentsOf, htmlWithTags,
 } from '../textmarks.js';
 import { readDraft, writeDraft, clearDraft } from '../drafts.js';
+import { appendSnapshot, listSnapshots } from '../draft-history.js';
 
 /* ---------------- 输入框 ---------------- */
 
@@ -61,6 +62,13 @@ const excerptOf = (n, len = 46) => {
   return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, len) || '（仅图片）';
 };
 const shortTime = (s) => (s ? `${s.slice(5, 10)} ${s.slice(11, 16)}` : '');
+
+/** 快照时间：本地时区的「月-日 时:分」 */
+const stampOf = (ts) => {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 
 /** 草稿是多久以前的：只给个大概，不报精确到秒 */
 const agoText = (ts) => {
@@ -224,6 +232,8 @@ function NoteEditor({
   const [links, setLinks] = useState(() => (draft ? draft.links : origLinks));
   const [pickerOpen, setPickerOpen] = useState(false);
   const [askDiscard, setAskDiscard] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyRows, setHistoryRows] = useState(null);   // null = 正在读
   const atRef = useRef(null);                     // 唤起选择器时那个 @ 的位置
   const ref = useRef(null);
   const ghostRef = useRef(null);
@@ -284,6 +294,13 @@ function NoteEditor({
     };
   }, [saveDraft]);
 
+  // 改已有笔记时每停 2 秒留一版快照；新建还没 id，草稿就够了
+  useEffect(() => {
+    if (!editing || text === baseline) return undefined;
+    const t = setTimeout(() => { appendSnapshot(note.id, text, fontSize); }, 2000);
+    return () => clearTimeout(t);
+  }, [editing, note?.id, baseline, text, fontSize]);
+
   const autoGrow = (ratio) => {
     const el = ref.current;
     if (!el) return;
@@ -297,6 +314,22 @@ function NoteEditor({
   const writeText = (next) => {
     if (ref.current) ref.current.value = next;
     setText(next);
+  };
+
+  const openHistory = async () => {
+    setHistoryOpen(true);
+    setHistoryRows(null);
+    setHistoryRows(await listSnapshots(note.id));
+  };
+
+  /** 回退到某一版：先把当前这版也留一版，回退本身也可再退回来 */
+  const rollbackTo = (row) => {
+    if (text.trim() && text !== row.text) appendSnapshot(note.id, text, fontSize);
+    writeText(row.text);
+    setFontSize(row.fontSize || 'md');
+    setHistoryOpen(false);
+    requestAnimationFrame(() => autoGrow());
+    toast('已回退到这一版，记得保存', 'ok');
   };
 
   /** 丢弃恢复出来的草稿：编辑态退回原文，新建态退回空框 */
@@ -690,6 +723,13 @@ function NoteEditor({
                   ? ` ${(note.links?.length || 0) + (note.backlinks?.length || 0)}`
                   : ''}
               </button>
+              <button
+                className="tool-txt"
+                title="这篇在本机留下的最近 20 版，可以回退"
+                onClick={openHistory}
+              >
+                历史
+              </button>
             </>
           )}
         </div>
@@ -753,6 +793,31 @@ function NoteEditor({
           <div className="tag-pop-hint">↑↓ 选已有 · 直接回车按当前输入新建</div>
         </div>
       )}
+
+      <Modal
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        size="sm"
+        layerClass="history"
+        head={<h3 className="confirm-title">这篇的本地快照</h3>}
+        foot={<button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setHistoryOpen(false)}>关闭</button>}
+      >
+        {historyRows === null ? (
+          <div className="history-empty">正在读取…</div>
+        ) : historyRows.length === 0 ? (
+          <div className="history-empty">还没有快照。接着改，停下来 2 秒就会存一版，最多留 20 版。</div>
+        ) : (
+          <div className="history-list">
+            {historyRows.map((row) => (
+              <button type="button" key={row.id} className="history-item" onClick={() => rollbackTo(row)}>
+                <span className="history-time">{stampOf(row.at)}</span>
+                <span className="history-text">{String(row.text).replace(/\s+/g, ' ').trim().slice(0, 60) || '（只有图片）'}</span>
+                <span className="history-go">回退</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Modal>
 
       <ConfirmDialog
         open={askDiscard}
