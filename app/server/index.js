@@ -8,6 +8,7 @@ import db, { getSetting, counts, purgeOldTrash, cleanupOrphanReports, seedFromPr
 import { handleApi, HttpError } from './api.js';
 import { backupOnceDaily } from './backup.js';
 import { log, logPath } from './log.js';
+import { ensureIndexed } from './signals.js';
 
 /* ------------------------------------------------------------------ *
  * 第一层：进程不因为「一个请求出错」而整体退出
@@ -50,6 +51,14 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
 if (seedFromPrototype()) log.info('已沿用 prototype/config.json 里的 DeepSeek Key');
+
+// 信号索引：老库、导入后补一次；之后随笔记增改增量维护
+try {
+  const indexed = ensureIndexed();
+  if (indexed) log.info(`已建立笔记信号索引：${indexed} 条`);
+} catch (e) {
+  log.error('建立笔记信号索引失败', e);
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

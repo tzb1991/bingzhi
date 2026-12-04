@@ -64,6 +64,9 @@ export const api = {
   observers: () => req('/observers'),
   scope: (body) => req('/observe/scope', { method: 'POST', body }),
 
+  diagnosisLatest: () => req('/diagnosis/latest'),
+  diagnosisHistory: (limit = 10) => req(`/diagnosis/history?limit=${limit}`),
+
   reports: (params) => req(`/reports?${qs(params)}`),
   report: (id) => req(`/reports/${id}`),
   renameReport: (id, title) => req(`/reports/${id}`, { method: 'PATCH', body: { title } }),
@@ -74,6 +77,23 @@ export const api = {
   saveSettings: (body) => req('/settings', { method: 'PUT', body }),
   testKey: (apiKey) => req('/settings/test', { method: 'POST', body: { apiKey } }),
 };
+
+/** 综合诊断：EventSource，返回 close() */
+export function streamDiagnosis({ window, tags = [], untagged }, handlers) {
+  const q = qs({ window, tags, untagged: untagged ? '1' : '' });
+  const es = new EventSource(`${base}/diagnosis/run?${q}`);
+  es.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    handlers[msg.type]?.(msg);
+    if (msg.type === 'done' || msg.type === 'error') es.close();
+  };
+  es.onerror = () => {
+    handlers.error?.({ message: '连接中断（服务是否还在运行？）' });
+    es.close();
+  };
+  return () => es.close();
+}
 
 /** 观察器流式生成：EventSource，返回 close() */
 export function streamObserver(observerId, { window, tags = [], untagged, incremental }, handlers) {

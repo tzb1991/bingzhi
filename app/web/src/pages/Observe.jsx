@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api, streamObserver } from '../api.js';
+import { api, streamObserver, streamDiagnosis } from '../api.js';
 import { useToast, Spinner } from '../ui.jsx';
 import { useApp } from '../App.jsx';
 
@@ -45,6 +45,48 @@ const ICONS = {
 
 const iconOf = (cat) => ICONS[cat] || ICONS.觉察;
 
+const dxTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+function DxCard({ card, index }) {
+  return (
+    <article className="dx-card">
+      <div className="dx-card-head">
+        <span className="dx-num">{String(index + 1).padStart(2, '0')}</span>
+        <h3>{card.title}</h3>
+        <span className="dx-tag">{card.layer}</span>
+        <span className="dx-conf">置信度 {card.confidence}</span>
+      </div>
+      <p className="dx-statement">{card.statement}</p>
+      <dl className="dx-rows">
+        <div><dt>代价</dt><dd>{card.cost}</dd></div>
+        <div><dt>反例</dt><dd>{card.counter}</dd></div>
+        <div><dt>证伪</dt><dd>{card.falsify}</dd></div>
+        <div><dt>实验</dt><dd>
+          {card.experiment.plan}
+          {card.experiment.metric ? <span className="dx-metric"> · 观察：{card.experiment.metric}</span> : null}
+          <span className="dx-metric"> · {card.experiment.checkAfterDays} 天后复检</span>
+        </dd></div>
+        {card.blindspot ? <div><dt>盲区</dt><dd>{card.blindspot}</dd></div> : null}
+      </dl>
+      <div className="dx-ev">
+        {card.evidence.map((e) => (
+          <div key={`${e.no}-${e.noteId}`} className="dx-ev-row">
+            <span className="dx-ev-no">[{e.no}]</span>
+            <span className="dx-ev-q">「{e.quote}」</span>
+            <span className="dx-ev-d">{e.date}</span>
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+}
+
 const readSaved = () => {
   try { return JSON.parse(localStorage.getItem(RANGE_KEY)) || {}; } catch { return {}; }
 };
@@ -79,6 +121,10 @@ export default function Observe() {
   const [progress, setProgress] = useState(null);
   const [buf, setBuf] = useState('');
   const [err, setErr] = useState(null);
+  const [dx, setDx] = useState(null);
+  const [dxRunning, setDxRunning] = useState(false);
+  const [dxStage, setDxStage] = useState('');
+  const [dxErr, setDxErr] = useState(null);
   const popRef = useRef(null);
   const liveRef = useRef(null);
 
@@ -88,6 +134,7 @@ export default function Observe() {
       setFlatTags(t.flat);
     });
     api.weekly().then((d) => setLatest(d.latestReport)).catch(() => {});
+    api.diagnosisLatest().then((d) => { if (d) setDx(d); }).catch(() => {});
   }, []);
 
   const windowSpec = win === 'custom'
@@ -147,6 +194,18 @@ export default function Observe() {
       error: (m) => { setRunning(null); setErr(m.message); },
     });
     setTimeout(() => liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 80);
+  };
+
+  const runDiagnosis = () => {
+    if (dxRunning || !windowSpec) return;
+    setDxRunning(true);
+    setDxErr(null);
+    setDxStage('正在读信号…');
+    streamDiagnosis({ window: windowSpec, tags, untagged }, {
+      stage: (m) => setDxStage(m.message || '诊断中…'),
+      done: (m) => { setDx(m.diagnosis); setDxRunning(false); setDxStage(''); },
+      error: (m) => { setDxErr(m.message || '诊断失败'); setDxRunning(false); setDxStage(''); },
+    });
   };
 
   const toggleTag = (path) => {
@@ -273,6 +332,55 @@ export default function Observe() {
         })}
         {!observers.length && <div className="empty">还没有可用的视角</div>}
       </div>
+
+      <section className="dx">
+        <div className="dx-head">
+          <div>
+            <div className="obs-kicker">综合诊断 <span className="dx-beta">实验</span></div>
+            <h2>看见模式，也看见盲区</h2>
+            <p className="dx-sub">把信号、历史结论和原文放在一起，给 1–3 张可证伪的假设卡：代价、反例、置信度、证伪条件，和一个本周能做的小实验。</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={!!running || dxRunning || noKey || !scope || scope.noteCount < 8}
+            onClick={runDiagnosis}
+          >
+            {dxRunning ? <><Spinner dark /> {dxStage || '诊断中…'}</> : '开始诊断'}
+          </button>
+        </div>
+
+        {dxErr && <div className="notice" style={{ marginTop: 12 }}><strong>没跑成：</strong>{dxErr}</div>}
+
+        {dx && (
+          <div className="dx-out">
+            <div className="dx-meta">
+              {dx.windowLabel} · {dx.noteCount} 条 · {dxTime(dx.createdAt)} 生成
+              {dx.issues?.length ? <span className="dx-issues"> · 丢弃 {dx.issues.length} 项不合格内容</span> : null}
+            </div>
+            <div className="dx-cards">
+              {dx.cards.map((c, i) => <DxCard key={`${c.title}-${i}`} card={c} index={i} />)}
+            </div>
+            {(dx.blindspots?.length > 0 || dx.question) && (
+              <div className="dx-foot">
+                {dx.blindspots?.length > 0 && (
+                  <div className="dx-blind">
+                    <b>这份样本没照到的地方</b>
+                    <ul>{dx.blindspots.map((b) => <li key={b}>{b}</li>)}</ul>
+                  </div>
+                )}
+                {dx.question && <p className="dx-question">{dx.question}</p>}
+              </div>
+            )}
+          </div>
+        )}
+
+        {!dx && !dxRunning && (
+          <p className="small muted" style={{ marginTop: 6 }}>
+            第一次要十几秒：先读信号，再找模式和盲区。结论会存下来，下次进来直接看到。
+          </p>
+        )}
+      </section>
 
       {latest?.observations?.length > 0 && (
         <section className="obs-latest">

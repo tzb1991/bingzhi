@@ -11,6 +11,8 @@ import { IMAGE_DIR, PRODUCT_NAME, TRASH_DAYS, APP_ROOT, PORT } from './config.js
 import { normalizeUserBody, htmlToText, parseObservations } from './text.js';
 import { parsePackage, importPackage, rollbackBatch } from './flomo.js';
 import { listObservers, runObserver, translateNote, scopeOf } from './observers.js';
+import { latestDiagnosis, listDiagnoses, runDiagnosis } from './diagnosis.js';
+import { indexNote } from './signals.js';
 import { testConnection } from './deepseek.js';
 
 /* ---------- 小工具 ---------- */
@@ -195,6 +197,8 @@ function createNote(payload) {
     }
   }
 
+  indexNote(id, bodyText);
+
   // 正文里有链接时，后台抓一次标题，不阻塞提交
   const url = bodyText.match(/https?:\/\/[^\s<>"）)]+/);
   if (url) void fetchLinkMeta(id, url[0]);
@@ -232,6 +236,7 @@ function updateNote(id, payload) {
       .run(bodyText, bodyHtml, [...bodyText].length, now(), id);
     db.prepare('DELETE FROM note_tags WHERE note_id=?').run(id);
     for (const t of tags) db.prepare('INSERT OR IGNORE INTO note_tags(note_id,tag_path) VALUES(?,?)').run(id, t);
+    indexNote(id, bodyText);
   }
   if (Array.isArray(payload.tags)) {
     db.prepare('DELETE FROM note_tags WHERE note_id=?').run(id);
@@ -850,6 +855,34 @@ export async function handleApi(req, res, url) {
   /* --- 观察器 --- */
   if (p === '/observers' && method === 'GET') {
     return json(res, { items: listObservers().filter((o) => o.ready), counts: counts() });
+  }
+
+  /* --- 综合诊断 --- */
+  if (p === '/diagnosis/latest' && method === 'GET') return json(res, latestDiagnosis());
+  if (p === '/diagnosis/history' && method === 'GET') {
+    return json(res, { items: listDiagnoses(Math.min(Number(q.limit || 10), 30)) });
+  }
+  if (p === '/diagnosis/run' && method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+    try {
+      const out = await runDiagnosis({
+        windowSpec: q.window || 'all',
+        tags: (q.tags || '').split(',').filter(Boolean),
+        untagged: q.untagged === '1',
+        onEvent: send,
+      });
+      send({ type: 'done', diagnosis: out });
+    } catch (e) {
+      send({ type: 'error', message: e.message || String(e), code: e.kind || 'unknown' });
+    }
+    res.end();
+    return true;
   }
 
   // 只有范围、不绑观察器：观察台标题那行数字 + 点卡片前的最小条数判断

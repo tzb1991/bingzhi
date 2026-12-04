@@ -107,7 +107,7 @@ export async function chatStream({ messages, model, temperature = 0.3, onDelta, 
 }
 
 /** 一次性对话（短任务用：翻译） */
-export async function chat({ messages, model, temperature = 0.3, maxTokens = 2000 }) {
+export async function chat({ messages, model, temperature = 0.3, maxTokens = 2000, responseFormat = null }) {
   const key = apiKey();
   if (!key) throw new ModelError('还没有配置 DeepSeek API Key', 'nokey');
 
@@ -119,6 +119,7 @@ export async function chat({ messages, model, temperature = 0.3, maxTokens = 200
       messages,
       temperature,
       max_tokens: maxTokens,
+      ...(responseFormat ? { response_format: responseFormat } : {}),
     }),
   });
   await precheck(r, key);

@@ -147,6 +147,30 @@ CREATE TABLE IF NOT EXISTS prompts_used (
   created_at  TEXT NOT NULL
 );
 
+/* 笔记信号索引：领域/情绪/绝对化词等可观测标记，诊断层的地基 */
+CREATE TABLE IF NOT EXISTS note_signals (
+  note_id    TEXT PRIMARY KEY,
+  payload    TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+/* 综合诊断：一批假设卡（JSON），不是观察报告 */
+CREATE TABLE IF NOT EXISTS diagnoses (
+  id           TEXT PRIMARY KEY,
+  status       TEXT NOT NULL,
+  error        TEXT,
+  window_label TEXT NOT NULL,
+  window_spec  TEXT NOT NULL,
+  tags         TEXT,
+  note_count   INTEGER NOT NULL DEFAULT 0,
+  char_count   INTEGER NOT NULL DEFAULT 0,
+  model        TEXT,
+  payload      TEXT,
+  signals      TEXT,
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_diagnoses_created ON diagnoses(created_at);
+
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT
