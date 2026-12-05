@@ -340,14 +340,17 @@ export default function Observe() {
             <h2>看见模式，也看见盲区</h2>
             <p className="dx-sub">把信号、历史结论和原文放在一起，给 1–3 张可证伪的假设卡：代价、反例、置信度、证伪条件，和一个本周能做的小实验。</p>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            disabled={!!running || dxRunning || noKey || !scope || scope.noteCount < 8}
-            onClick={runDiagnosis}
-          >
-            {dxRunning ? <><Spinner dark /> {dxStage || '诊断中…'}</> : '开始诊断'}
-          </button>
+          <div className="dx-acts">
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={!!running || dxRunning || noKey || !scope || scope.noteCount < 8}
+              onClick={runDiagnosis}
+            >
+              {dxRunning ? <><Spinner dark /> {dxStage || '诊断中…'}</> : '开始诊断'}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => nav('/hypotheses')}>假设库</button>
+          </div>
         </div>
 
         {dxErr && <div className="notice" style={{ marginTop: 12 }}><strong>没跑成：</strong>{dxErr}</div>}
@@ -356,6 +359,7 @@ export default function Observe() {
           <div className="dx-out">
             <div className="dx-meta">
               {dx.windowLabel} · {dx.noteCount} 条 · {dxTime(dx.createdAt)} 生成
+              {dx.hypotheses ? <span> · 新入库 {dx.hypotheses} 条假设</span> : null}
               {dx.issues?.length ? <span className="dx-issues"> · 丢弃 {dx.issues.length} 项不合格内容</span> : null}
             </div>
             <div className="dx-cards">

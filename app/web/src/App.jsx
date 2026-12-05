@@ -10,6 +10,7 @@ import Tags from './pages/Tags.jsx';
 import Observe from './pages/Observe.jsx';
 import Report from './pages/Report.jsx';
 import Reports from './pages/Reports.jsx';
+import Hypotheses from './pages/Hypotheses.jsx';
 import ImportPage from './pages/ImportPage.jsx';
 import Trash from './pages/Trash.jsx';
 import Settings from './pages/Settings.jsx';
@@ -160,6 +161,9 @@ function Sidebar({ open, onClose }) {
               <span>历史洞察</span>
               <span className="cnt">{boot?.counts?.reports ?? ''}</span>
             </NavLink>
+            <NavLink to="/hypotheses" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>假设库</span>
+            </NavLink>
 
             <div className="side-label">数据</div>
             <NavLink to="/import" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
@@ -288,6 +292,7 @@ export default function App() {
               <Route path="/stats" element={<Gate><Stats /></Gate>} />
               <Route path="/observe" element={<Gate><Observe /></Gate>} />
               <Route path="/reports" element={<Gate><Reports /></Gate>} />
+              <Route path="/hypotheses" element={<Gate><Hypotheses /></Gate>} />
               <Route path="/reports/:id" element={<Gate><Report /></Gate>} />
               <Route path="/import" element={<Gate><ImportPage /></Gate>} />
               <Route path="/trash" element={<Gate><Trash /></Gate>} />

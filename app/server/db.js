@@ -154,6 +154,33 @@ CREATE TABLE IF NOT EXISTS note_signals (
   updated_at TEXT NOT NULL
 );
 
+/* 假设库：诊断卡片落成可复检的假设，状态机 open → confirmed / refuted */
+CREATE TABLE IF NOT EXISTS hypotheses (
+  id                TEXT PRIMARY KEY,
+  diagnosis_id      TEXT,
+  title             TEXT NOT NULL,
+  layer             TEXT NOT NULL,
+  statement         TEXT NOT NULL,
+  cost              TEXT,
+  counter           TEXT,
+  confidence        TEXT,
+  falsify           TEXT,
+  experiment_plan   TEXT,
+  experiment_metric TEXT,
+  check_after_days  INTEGER,
+  check_due         TEXT NOT NULL,
+  blindspot         TEXT,
+  evidence          TEXT,
+  status            TEXT NOT NULL DEFAULT 'open',
+  verdict           TEXT,
+  verdict_note      TEXT,
+  verdict_at        TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hyp_status ON hypotheses(status);
+CREATE INDEX IF NOT EXISTS idx_hyp_due    ON hypotheses(check_due);
+
 /* 综合诊断：一批假设卡（JSON），不是观察报告 */
 CREATE TABLE IF NOT EXISTS diagnoses (
   id           TEXT PRIMARY KEY,

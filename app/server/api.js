@@ -13,6 +13,7 @@ import { parsePackage, importPackage, rollbackBatch } from './flomo.js';
 import { listObservers, runObserver, translateNote, scopeOf } from './observers.js';
 import { latestDiagnosis, listDiagnoses, runDiagnosis } from './diagnosis.js';
 import { indexNote } from './signals.js';
+import { listHypotheses, recheckHypothesis, archiveHypothesis } from './hypotheses.js';
 import { testConnection } from './deepseek.js';
 
 /* ---------- 小工具 ---------- */
@@ -859,6 +860,16 @@ export async function handleApi(req, res, url) {
 
   /* --- 综合诊断 --- */
   if (p === '/diagnosis/latest' && method === 'GET') return json(res, latestDiagnosis());
+
+  /* --- 假设库 --- */
+  if (p === '/hypotheses' && method === 'GET') return json(res, listHypotheses());
+  mm = m(/^\/hypotheses\/([\w-]+)\/recheck$/);
+  if (mm && method === 'POST') {
+    const body = await readJson(req);
+    return json(res, recheckHypothesis(mm[1], body.verdict, body.note));
+  }
+  mm = m(/^\/hypotheses\/([\w-]+)\/archive$/);
+  if (mm && method === 'POST') return json(res, archiveHypothesis(mm[1]));
   if (p === '/diagnosis/history' && method === 'GET') {
     return json(res, { items: listDiagnoses(Math.min(Number(q.limit || 10), 30)) });
   }

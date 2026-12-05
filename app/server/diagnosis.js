@@ -15,6 +15,7 @@ import { scopeOf, fetchNotes, buildContext, resolveWindow } from './observers.js
 import { summarize } from './signals.js';
 import { chat } from './deepseek.js';
 import { log } from './log.js';
+import { createFromDiagnosis, openHypotheses } from './hypotheses.js';
 
 const MIN_NOTES = 8;
 const MAX_CONTEXT_CHARS = 45000;
@@ -182,9 +183,15 @@ export async function runDiagnosis({ windowSpec = 'all', tags = [], untagged = f
     message: `读 ${notes.length} 条笔记，正在找模式和盲区…`,
   });
 
+  const openHyp = openHypotheses(6);
+  const hypText = openHyp.length
+    ? openHyp.map((h, i) => `${i + 1}. [${h.layer}] ${h.statement}（${h.checkDue} 复检）`).join('\n')
+    : '（还没有待检验的假设）';
+
   const user = [
     `【范围】${win.label}，${notes.length} 条笔记${truncated ? `（样本过长，只取最近 ${notes.length} 条，另有 ${truncated} 条未送入）` : ''}`,
     `【信号摘要】\n${JSON.stringify(signals)}`,
+    `【还在检验的假设（不要重复；有新证据能推翻它就直接说）】\n${hypText}`,
     `【已有结论（不要复述；要在此基础上更深一层，或指出它站不住的地方）】\n${history}`,
     `【笔记】\n${buildContext(notes)}`,
   ].join('\n\n');
@@ -221,6 +228,8 @@ export async function runDiagnosis({ windowSpec = 'all', tags = [], untagged = f
     VALUES (?, 'done', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(id, win.label, win.spec || windowSpec, tags.join(','), notes.length, chars, usage && usage.model ? usage.model : null, JSON.stringify(payload), JSON.stringify(signals), createdAt);
 
+  const created = createFromDiagnosis(id, payload.cards);
+
   return {
     id,
     createdAt,
@@ -233,6 +242,7 @@ export async function runDiagnosis({ windowSpec = 'all', tags = [], untagged = f
     issues: payload.issues,
     dropped,
     truncated,
+    hypotheses: created.length,
   };
 }
 

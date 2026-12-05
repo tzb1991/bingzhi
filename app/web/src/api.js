@@ -67,6 +67,10 @@ export const api = {
   diagnosisLatest: () => req('/diagnosis/latest'),
   diagnosisHistory: (limit = 10) => req(`/diagnosis/history?limit=${limit}`),
 
+  hypotheses: () => req('/hypotheses'),
+  recheckHypothesis: (id, body) => req(`/hypotheses/${id}/recheck`, { method: 'POST', body }),
+  archiveHypothesis: (id) => req(`/hypotheses/${id}/archive`, { method: 'POST' }),
+
   reports: (params) => req(`/reports?${qs(params)}`),
   report: (id) => req(`/reports/${id}`),
   renameReport: (id, title) => req(`/reports/${id}`, { method: 'PATCH', body: { title } }),
