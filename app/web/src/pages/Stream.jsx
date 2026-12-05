@@ -235,6 +235,9 @@ function NoteEditor({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyRows, setHistoryRows] = useState(null);   // null = 正在读
   const atRef = useRef(null);                     // 唤起选择器时那个 @ 的位置
+  /* 刚插完标签、还没补分隔空格：行尾直接补空格会让光标离字一个字宽，
+     看起来像凭空多了个空格；等用户真接着写时再补 */
+  const tagGapRef = useRef(null);
   const ref = useRef(null);
   const ghostRef = useRef(null);
   const fileRef = useRef(null);
@@ -396,8 +399,28 @@ function NoteEditor({
   };
 
   const onChange = (e) => {
-    const val = e.target.value;
-    const caret = e.target.selectionStart ?? val.length;
+    let val = e.target.value;
+    let caret = e.target.selectionStart ?? val.length;
+
+    // 标签刚插完、后面还空着：等第一个非空白字符进来，再把分隔空格补上
+    const gap = tagGapRef.current;
+    if (gap) {
+      const composing = e.nativeEvent?.isComposing;
+      if (composing) {
+        // 组字中不打断输入法，等提交后再补
+      } else if (caret > gap.at && val[gap.at] && !/\s/.test(val[gap.at])) {
+        val = val.slice(0, gap.at) + ' ' + val.slice(gap.at);
+        caret += 1;
+        if (ref.current) {
+          ref.current.value = val;
+          ref.current.setSelectionRange(caret, caret);
+        }
+        tagGapRef.current = null;
+      } else {
+        tagGapRef.current = null;
+      }
+    }
+
     setText(val);
     autoGrow();
     syncPopup(val, caret);
@@ -431,11 +454,15 @@ function NoteEditor({
 
   const applyTag = (path) => {
     if (!pop) return;
-    const next = text.slice(0, pop.start) + `#${path} ` + text.slice(pop.end);
+    const after = text.slice(pop.end);
+    const needGap = after.length > 0 && !/^\s/.test(after);
+    const insert = `#${path}${needGap ? ' ' : ''}`;
+    const next = text.slice(0, pop.start) + insert + text.slice(pop.end);
+    tagGapRef.current = needGap ? null : { at: pop.start + 1 + path.length };
     writeText(next);
     setPop(null);
     requestAnimationFrame(() => {
-      const pos = pop.start + path.length + 2;
+      const pos = pop.start + insert.length;
       ref.current?.focus();
       ref.current?.setSelectionRange(pos, pos);
       autoGrow();
@@ -444,6 +471,7 @@ function NoteEditor({
 
   /** 在光标处插入（替换选区），并维护光标位置 */
   const insertAtCaret = (raw) => {
+    tagGapRef.current = null;
     const el = ref.current;
     if (!el) return;
     const cur = el.value;
@@ -471,6 +499,7 @@ function NoteEditor({
 
   /** 列表：标记插在正文前（标签之后），连点循环换符号，第三下取消 */
   const toggleList = (kind) => {
+    tagGapRef.current = null;
     const el = ref.current;
     if (!el) return;
     const cur = el.value;
