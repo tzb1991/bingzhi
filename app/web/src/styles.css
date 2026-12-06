@@ -762,10 +762,11 @@ button.chain-toggle:hover { color: var(--accent-2); background: #fff; }
 .insight-result-name { font-size: 12.5px; font-weight: 600; color: var(--ink-2); letter-spacing: 0.02em; }
 .insight-result-meta { margin-left: auto; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .insight-prose p {
-  margin: 0 0 1.05em; font-size: 16px; line-height: 2; letter-spacing: 0.01em; color: var(--ink);
+  /* 和正文同一号：15px 是全局基准，洞察不再单独放大；
+     首段也不额外加字号，读起来不会在段落之间"突然变大" */
+  margin: 0 0 1em; font-size: 15px; line-height: 1.9; letter-spacing: 0.01em; color: var(--ink);
 }
 .insight-prose p:last-child { margin-bottom: 0; }
-.insight-prose p.lead { font-size: 17.5px; line-height: 1.95; }
 .insight-empty { color: var(--ink-3); font-size: 14px; }
 .insight-result.is-streaming .insight-prose p:last-child::after {
   content: ''; display: inline-block; width: 6px; height: 1.05em; margin-left: 4px;
@@ -1205,8 +1206,7 @@ button.chain-toggle:hover { color: var(--accent-2); background: #fff; }
   .obs-run { gap: 8px; }
   .obs-run-btn { flex: 1; }
   .insight-result { padding: 20px 18px 24px; border-radius: 14px; }
-  .insight-prose p { font-size: 15.5px; line-height: 1.95; }
-  .insight-prose p.lead { font-size: 16.5px; }
+  .insight-prose p { font-size: 14.5px; line-height: 1.85; }
   .report-page { max-width: none; }
   .report-bar-acts .btn { font-size: 11.5px; padding: 5px 9px; }
   .insight-item-head { padding: 12px 13px 4px; }
