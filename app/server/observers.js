@@ -1,14 +1,9 @@
-/** 观察器引擎：配置加载 / 窗口解析 / 上下文组装 / 增量指令 / 引用校验 / 落库 */
+/** 观察器引擎：配置加载 / 窗口解析 / 上下文组装 / 增量指令 / 正文清洗 / 落库 */
 import fs from 'node:fs';
 import path from 'node:path';
 import db, { now, uid, modelName } from './db.js';
-import { rejectedClaims } from './hypotheses.js';
 import { OBSERVER_DIR, MAX_CHARS_PER_RUN, TOKEN_PER_CHAR } from './config.js';
 import { chatStream, ModelError } from './deepseek.js';
-import {
-  citeNumbers, validateCitations, stripBadCitations, parseObservations,
-  checkStructure, normAngle, sameAngle,
-} from './text.js';
 
 /* ---------------- 配置 ---------------- */
 
@@ -155,7 +150,7 @@ export function scopeOf({ windowSpec, tags = [], untagged = false } = {}) {
 export function estimate({ observerId, windowSpec, tags = [], untagged = false }) {
   const obs = loadObserver(observerId);
   const win = resolveWindow(windowSpec || obs.defaultWindow || 'week');
-  const focus = untagged ? [] : (tags.length ? tags : (obs.defaultFocusTags || []));
+  const focus = untagged ? [] : tags;
   const notes = fetchNotes({ start: win.start, end: win.end, tags: focus, untagged });
   const chars = notes.reduce((s, n) => s + n.char_count, 0);
   const ctx = buildContext(notes);
@@ -204,121 +199,72 @@ export function estimate({ observerId, windowSpec, tags = [], untagged = false }
 
 /* ---------------- 增量观察 ---------------- */
 
-function loadHistory(observerId) {
-  return db.prepare(`
-    SELECT o.id,o.title,o.angle_key,o.conclusion,o.created_at,r.window_label
-    FROM observations o LEFT JOIN reports r ON r.id=o.report_id
-    WHERE o.observer_id=? ORDER BY o.created_at ASC, o.seq ASC
-  `).all(observerId);
+/** 此前跑过几次 */
+function doneRuns(observerId) {
+  return db.prepare("SELECT COUNT(*) c FROM reports WHERE observer_id=? AND status LIKE 'done%'").get(observerId).c;
 }
 
-function groupAngles(history) {
-  const groups = new Map();
-  const order = [];
-  for (const h of history) {
-    const k = normAngle(h.angle_key) || `__unnamed__${normAngle(h.title)}`;
-    if (!groups.has(k)) {
-      groups.set(k, { label: h.angle_key || h.title, count: 0, examples: [], latest: h, unnamed: !h.angle_key });
-      order.push(k);
-    }
-    const g = groups.get(k);
-    g.count++;
-    if (!g.examples.includes(h.title)) g.examples.push(h.title);
-    g.latest = h;
-  }
-  return order.map((k) => groups.get(k));
-}
-
+/** 此前写过什么：只给开头一小段，够模型避开重复，又不至于把旧判断抄回来 */
 export function buildIncrementalBlock(observerId, enabled = true) {
-  // 用户点过「不像我」的判断：不管增量开没开，都不许再提同角度
-  const rejected = rejectedClaims(8);
-  const rejectText = rejected.length
-    ? `\n\n【用户明确说过「不像我」的判断（禁止再输出同角度）】\n${rejected.map((x) => `- ${x}`).join('\n')}`
-    : '';
+  const round = doneRuns(observerId) + 1;
+  if (!enabled) return { text: '', meta: { round: 0, seen: 0 } };
 
-  if (!enabled) return { text: rejectText, meta: { round: 0, angles: 0, seen: 0 } };
+  const rows = db.prepare(`
+    SELECT raw_output FROM reports
+    WHERE observer_id=? AND status LIKE 'done%' AND raw_output IS NOT NULL AND raw_output<>''
+    ORDER BY created_at DESC LIMIT 8
+  `).all(observerId);
+  if (!rows.length) return { text: '', meta: { round, seen: 0 } };
 
-  const history = loadHistory(observerId);
-  const runs = db.prepare("SELECT COUNT(*) c FROM reports WHERE observer_id=? AND status LIKE 'done%'").get(observerId).c;
-  if (!history.length) return { text: rejectText, meta: { round: runs + 1, angles: 0, seen: 0 } };
-
-  const clusters = groupAngles(history);
-  const verbose = clusters.length <= 12;
-  const recent = new Set(clusters.slice(-8));
-  const lines = clusters.map((c) => {
-    const h = c.latest;
-    const desc = (h.conclusion || '').trim() || `（该组无结论句，原标题：${h.title}）`;
-    const tail = c.count > 1 ? `　[同角度出现 ${c.count} 次]` : '';
-    return verbose || recent.has(c)
-      ? `- 角度名「${c.label}」：${desc.slice(0, 64)}${tail}`
-      : `- 角度名「${c.label}」${tail}`;
+  const lines = rows.map((r) => {
+    const flat = String(r.raw_output || '').replace(/\s+/g, ' ').trim();
+    return `- ${flat.slice(0, 80)}${flat.length > 80 ? '…' : ''}`;
   });
 
-  const parts = [
-    `【增量观察 · 第 ${runs + 1} 次运行】`,
-    `这个观察器此前已跑过 ${runs} 次，累计看到 ${clusters.length} 个角度：`,
-    ...lines,
-  ];
-  const unnamed = clusters.filter((c) => c.unnamed).length;
-  if (unnamed) {
-    parts.push(`（其中 ${unnamed} 个来自更早的报告，当时没有角度名，请按结论文本理解其含义；若本次与它们同角度，自行沿用同一角度名即可。）`);
-  }
-  parts.push(`
-【本次要求】
-1. 每组必须写一行「**角度**：角度名」（10 字以内）。
-   如果这一组与上面某个角度是同一个角度，**必须原样照抄那个角度名**，不要换个说法。
-   如果确实是新角度，自己起一个能概括"什么情境→什么反应"的名字。
-2. 优先给出上面没有覆盖的角度。判断标准是"触发情境是否不同"，不是"换个说法"。
-3. 如果本批笔记里确实只剩重复角度，允许复用其中一个，但必须在该组结论后单独加一行：
-   **与上次的差别**：说明这次的证据、时间跨度或适用条件与上一次有什么不同。没有差别就不要写这一组。
-4. 禁止为了避开旧角度而硬凑新角度。凑出来的角度是本次最严重的错误，比重复更糟。
-5. 组数由证据决定，1-4 组都可以。`);
-
   return {
-    text: parts.join('\n') + rejectText,
-    meta: { round: runs + 1, angles: clusters.length, seen: history.length },
+    text: `\n\n【此前已经写过的判断（不要重复；要么在它上面再深一层，要么指出它站不住的地方）】\n${lines.join('\n')}\n\n如果这次没有比上面更进一步的发现，宁可写得短一些，也不要换个说法把旧结论重写一遍。`,
+    meta: { round, seen: rows.length },
   };
 }
 
 /* ---------------- 执行 ---------------- */
 
-function buildMarkdown({ obs, win, focus, notes, actual, fmtIssues, warnings, citeStat, blockCount, newCnt, dupCnt, exhausted, sameRuns, incMeta, raw, batchCount = 1 }) {
+/** 导出用的 Markdown：一层薄信息 + 正文，正文本身就是成段的自然语言 */
+function buildMarkdown({ obs, win, focus, notes, actual, warnings, incMeta, raw, batchCount = 1 }) {
   const L = [];
   L.push(`# ${obs.name}`, '');
   L.push(`- 范围：${win.label}`);
   if (focus.length) L.push(`- 聚焦标签：${focus.map((t) => '`#' + t + '`').join('、')}`);
   if (actual[0]) L.push(`- 实际覆盖：${actual[0]} ~ ${actual[1]}`);
   L.push(`- 笔记数：${notes.length} 条`);
-  if (batchCount > 1) L.push(`- 读取方式：一次读不完，分 ${batchCount} 批读完，观察合并成这一份`);
+  if (batchCount > 1) L.push(`- 读取方式：一次读不完，分 ${batchCount} 批读完，结果合并成这一份`);
   L.push(`- 生成时间：${now().slice(0, 16)}`);
-  L.push(incMeta.round
-    ? `- 这是第 ${incMeta.round} 次观察` + (incMeta.seen ? `，此前累计 ${incMeta.angles} 个角度（${incMeta.seen} 条观察）` : '（首次）')
-    : '- 独立分析模式：不带历史角度');
-  L.push(`- 观察组数：${blockCount} 组` + (incMeta.seen ? `（新角度 ${newCnt} 组 / 与历史重复 ${dupCnt} 组）` : ''));
-  L.push(`- 引用：${citeStat.total} 处编号 / ${citeStat.okNos.length} 个有效编号` + (citeStat.badNos.length ? `，已丢弃非法编号 ${citeStat.badNos.join(',')}` : ''));
-  L.push(`- 原文核对：${citeStat.quotesOk}/${citeStat.quotesTotal} 条引用片段可在原文中找到`);
+  if (incMeta.round) L.push(`- 这是第 ${incMeta.round} 次观察`);
   L.push('');
-
-  if (fmtIssues.length) {
-    L.push('> **⚠ 结构问题**');
-    fmtIssues.forEach((i) => L.push(`> - ${i}`));
-    L.push('>', '> 结构不完整的报告不可用于判断，建议重新生成。', '');
-  }
   if (warnings.length) {
     L.push('> **⚠ 覆盖期警示**');
     warnings.forEach((w) => L.push(`> ${w}`));
     L.push('');
   }
-  if (exhausted) {
-    L.push('> **⚠ 这个范围已经读完了**');
-    L.push(`> 同一范围（${win.label}${focus.length ? ' / ' + focus.join(',') : ''}）此前已跑过 ${sameRuns} 次，本次 ${blockCount} 组全部是已有角度。`);
-    L.push(`> 不是模型偷懒：这 ${notes.length} 条笔记能支撑的角度就这些，继续重跑同一范围不会得到新东西。`);
-    L.push('> 要有新内容，换三样之一：**范围**、**观察器**、**给最近三个月的笔记补标签**。');
-    L.push('');
-  }
   L.push('---', '', raw.trim(), '');
   return L.join('\n');
 }
+
+/** 模型偶尔还是会带编号、标题、列表符号：收成干净段落，读起来才像一篇判断 */
+export function cleanProse(raw) {
+  return String(raw || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\[(\d{1,3})\]/g, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/[ \t]+([，。；：！？、])/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 
 /**
  * 跑一次观察。onEvent 收到 {type}: meta / delta / done / error
@@ -327,7 +273,7 @@ function buildMarkdown({ obs, win, focus, notes, actual, fmtIssues, warnings, ci
 export async function runObserver({ observerId, windowSpec, tags = [], untagged = false, incremental = true, onEvent = () => {} }) {
   const obs = loadObserver(observerId);
   const win = resolveWindow(windowSpec || obs.defaultWindow || 'week');
-  const focus = untagged ? [] : (tags.length ? tags : (obs.defaultFocusTags || []));
+  const focus = untagged ? [] : tags;
   const notes = fetchNotes({ start: win.start, end: win.end, tags: focus, untagged });
 
   if (notes.length < obs.minNotes) {
@@ -398,12 +344,12 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
     if (multi) onEvent({ type: 'progress', batch: i + 1, total: batches.length });
     if (i > 0) onEvent({ type: 'delta', text: '\n\n' });
 
-    // 分批时把「这是第几批、编号范围」写清楚，否则模型会自己从 1 重新编号，引用就对不上了
+    // 分批时把「这是第几批、编号范围」写清楚；编号只用来定位，正文里不许出现
     const user = multi
       ? `以下是「${win.label}」范围内全部 ${notes.length} 条笔记中的第 ${i + 1}/${batches.length} 批（本批 ${slice.length} 条）。\n`
-        + `笔记编号是全篇统一编好的 [${bat.from + 1}]–[${bat.to}]，引用时直接用这个编号，不要重新编号。\n`
-        + `只针对本批笔记输出观察，按格式要求输出。\n\n${context}`
-      : `以下是「${win.label}」范围内的 ${notes.length} 条笔记，按时间升序编号。\n请按格式要求输出。\n\n${context}`;
+        + `笔记编号是全篇统一编好的 [${bat.from + 1}]–[${bat.to}]，只帮你定位，正文里不要出现编号。\n`
+        + `只写这一批能支撑的判断，不要替其他批次下结论。按上面的写法写。\n\n${context}`
+      : `以下是「${win.label}」范围内的 ${notes.length} 条笔记，按时间升序编号（编号只帮你定位，正文里不要出现）。\n按上面的写法写。\n\n${context}`;
     lastUser = user;
 
     let piece = '';
@@ -436,96 +382,36 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
     return reportId;
   }
 
-  // 校验与结构检查：每批单独校验（编号本来就是全局的），再把结果合起来
-  const bodies = notes.map((n) => n.body_text || '');
-  const maxNo = notes.length;
-  const citeStat = { total: 0, okNos: [], badNos: [], quotesTotal: 0, quotesOk: 0, quotesBad: 0, badQuotes: [] };
-  const fmtIssues = [];
-  const cleanedParts = [];
-  const collected = [];
-
-  raws.forEach((piece, i) => {
-    const st = validateCitations(piece, bodies);
-    const cleanedPiece = st.badNos.length ? stripBadCitations(piece, maxNo) : piece;
-    citeStat.total += st.total;
-    st.okNos.forEach((n) => { if (!citeStat.okNos.includes(n)) citeStat.okNos.push(n); });
-    st.badNos.forEach((n) => { if (!citeStat.badNos.includes(n)) citeStat.badNos.push(n); });
-    citeStat.quotesTotal += st.quotesTotal;
-    citeStat.quotesOk += st.quotesOk;
-    citeStat.quotesBad += st.quotesBad;
-    citeStat.badQuotes.push(...st.badQuotes);
-    cleanedParts.push(cleanedPiece.trim());
-
-    const bs = parseObservations(cleanedPiece);
-    const iss = checkStructure(cleanedPiece, bs);
-    fmtIssues.push(...(multi ? iss.map((x) => `第 ${i + 1} 批：${x}`) : iss));
-    collected.push(...bs);
-  });
-  citeStat.okNos.sort((a, b) => a - b);
-  citeStat.badNos.sort((a, b) => a - b);
-  citeStat.badQuotes = citeStat.badQuotes.slice(0, 20);
-
-  // 不同批次可能抓到同一个角度：只留先出现的那一组，序号重排成 1..n
-  const kept = [];
-  for (const b of collected) {
-    if (kept.some((k) => sameAngle(k.angle || k.title, b.angle || b.title))) continue;
-    kept.push(b);
-  }
-  const blocks = kept.map((b, i) => ({ ...b, seq: i + 1 }));
-  const cleaned = cleanedParts.join('\n\n---\n\n');
-
-  const prevHistory = loadHistory(observerId).filter((h) => h.created_at <= now());
-  const prevLabels = prevHistory.map((h) => h.angle_key || h.title);
-  const newCnt = blocks.filter((b) => !prevLabels.some((p) => sameAngle(p, b.angle || b.title))).length;
-  const dupCnt = blocks.length - newCnt;
-  const exhausted = sameRuns >= 2 && blocks.length > 0 && newCnt === 0;
-
-  if (status === 'done' && fmtIssues.length && !blocks.length) status = 'bad_format';
+  const prose = cleanProse(raws.join('\n\n'));
+  if (!prose) status = 'failed';
 
   const markdown = buildMarkdown({
-    obs, win, focus, notes, actual, fmtIssues, warnings, citeStat,
-    blockCount: blocks.length, newCnt, dupCnt, exhausted, sameRuns,
-    incMeta: inc.meta, raw: cleaned, batchCount: batches.length,
+    obs, win, focus, notes, actual, warnings, incMeta: inc.meta, raw: prose, batchCount: batches.length,
   });
 
   db.prepare(`UPDATE reports SET
-      status=?, error=?, markdown=?, raw_output=?, citations_ok=?, citations_bad=?,
-      quotes_ok=?, quotes_bad=?, issues=?, warnings=?, new_angles=?, dup_angles=?,
+      status=?, error=?, markdown=?, raw_output=?, citations_ok=0, citations_bad=0,
+      quotes_ok=0, quotes_bad=0, issues='[]', warnings=?, new_angles=0, dup_angles=0,
       meta=?, char_count=?, note_count=?, actual_start=?, actual_end=?
     WHERE id=?`).run(
-    status, errMessage, markdown, cleaned, citeStat.okNos.length, citeStat.badNos.length,
-    citeStat.quotesOk, citeStat.quotesBad, JSON.stringify(fmtIssues), JSON.stringify(warnings),
-    newCnt, dupCnt,
-    JSON.stringify({ estTokens, untagged, sameRuns, batches: batches.length, usage, badQuotes: citeStat.badQuotes }),
+    status, errMessage, markdown, prose, JSON.stringify(warnings),
+    JSON.stringify({ estTokens, untagged, sameRuns, batches: batches.length, usage }),
     chars, notes.length, actual[0], actual[1], reportId,
   );
 
-  // 结构化观察条目
-  const insObs = db.prepare(`INSERT INTO observations
-    (id,report_id,observer_id,seq,title,angle_key,conclusion,evidence,counter,counter_note,selfcheck,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
-  db.exec('BEGIN');
   try {
-    for (const b of blocks) {
-      insObs.run(uid(), reportId, obs.id, b.seq, b.title, (b.angle || '').trim(), b.conclusion,
-        JSON.stringify(b.evidence), JSON.stringify(b.counter), b.counterNote, b.selfcheck, now());
-    }
     db.prepare('INSERT INTO prompts_used(id,report_id,observer_id,incremental,system,user,created_at) VALUES(?,?,?,?,?,?,?)')
       .run(uid(), reportId, obs.id, inc.text, system, lastUser, now());
-    db.exec('COMMIT');
-  } catch (e) { db.exec('ROLLBACK'); console.error('[observe] 观察条目落库失败:', e); }
+  } catch (e) { console.error('[observe] prompt 落库失败:', e); }
 
   onEvent({
     type: status === 'failed' ? 'error' : 'done',
     reportId,
     status,
     message: errMessage,
-    citations: citeStat,
-    issues: fmtIssues,
-    blocks: blocks.length,
-    newAngles: newCnt,
-    dupAngles: dupCnt,
-    exhausted,
+    text: prose,
+    chars: prose.length,
+    batches: batches.length,
     usage,
   });
 

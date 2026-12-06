@@ -42,7 +42,6 @@ export const api = {
   note: (id) => req(`/notes/${id}`),
   review: (params) => req(`/review?${qs(params)}`),
   weekly: () => req('/weekly'),
-  saveObservationNote: (id) => req(`/observations/${id}/note`, { method: 'POST' }),
   createNote: (body) => req('/notes', { method: 'POST', body }),
   batchTags: (body) => req('/notes/batch-tags', { method: 'POST', body }),
   updateNote: (id, body) => req(`/notes/${id}`, { method: 'PATCH', body }),
@@ -64,44 +63,17 @@ export const api = {
   observers: () => req('/observers'),
   scope: (body) => req('/observe/scope', { method: 'POST', body }),
 
-  diagnosisLatest: () => req('/diagnosis/latest'),
-  diagnosisHistory: (limit = 10) => req(`/diagnosis/history?limit=${limit}`),
-
   homeWeek: () => req('/home/week'),
-  adoptObservation: (id) => req(`/observations/${id}/adopt`, { method: 'POST' }),
-  rejectObservation: (id, note) => req(`/observations/${id}/reject`, { method: 'POST', body: { note } }),
-
-  hypotheses: () => req('/hypotheses'),
-  recheckHypothesis: (id, body) => req(`/hypotheses/${id}/recheck`, { method: 'POST', body }),
-  archiveHypothesis: (id) => req(`/hypotheses/${id}/archive`, { method: 'POST' }),
 
   reports: (params) => req(`/reports?${qs(params)}`),
   report: (id) => req(`/reports/${id}`),
   renameReport: (id, title) => req(`/reports/${id}`, { method: 'PATCH', body: { title } }),
   deleteReport: (id) => req(`/reports/${id}`, { method: 'DELETE' }),
-  quality: () => req('/quality'),
 
   settings: () => req('/settings'),
   saveSettings: (body) => req('/settings', { method: 'PUT', body }),
   testKey: (apiKey) => req('/settings/test', { method: 'POST', body: { apiKey } }),
 };
-
-/** 综合诊断：EventSource，返回 close() */
-export function streamDiagnosis({ window, tags = [], untagged }, handlers) {
-  const q = qs({ window, tags, untagged: untagged ? '1' : '' });
-  const es = new EventSource(`${base}/diagnosis/run?${q}`);
-  es.onmessage = (ev) => {
-    let msg;
-    try { msg = JSON.parse(ev.data); } catch { return; }
-    handlers[msg.type]?.(msg);
-    if (msg.type === 'done' || msg.type === 'error') es.close();
-  };
-  es.onerror = () => {
-    handlers.error?.({ message: '连接中断（服务是否还在运行？）' });
-    es.close();
-  };
-  return () => es.close();
-}
 
 /** 观察器流式生成：EventSource，返回 close() */
 export function streamObserver(observerId, { window, tags = [], untagged, incremental }, handlers) {

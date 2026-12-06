@@ -3,17 +3,14 @@ import { useNavigate } from 'react-router-dom';
 
 const HIDE_KEY = 'bingzhi.weekly.hide';
 
-/**
- * 首页「本周」卡：把分析和回顾变成一次点击。
- * 有到期假设时第一优先回答；没有时给 30 秒回顾和一次诊断。
- */
+/** 首页「本周」卡：本周写了多少、最近一份洞察在哪，一键去跑新的。 */
 export default function WeeklyCard({ data }) {
   const nav = useNavigate();
   const [hidden, setHidden] = useState(() => {
     try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; }
   });
 
-  if (!data || (!data.notes && !data.dueCount)) return null;
+  if (!data || (!data.notes && !data.latest)) return null;
 
   const toggle = (v) => {
     setHidden(v);
@@ -23,15 +20,15 @@ export default function WeeklyCard({ data }) {
   if (hidden) {
     return (
       <button type="button" className="wk-strip" onClick={() => toggle(false)}>
-        本周 · {data.notes} 条{data.dueCount ? ` · ${data.dueCount} 条假设到期` : ''} · 展开
+        本周 · {data.notes} 条{data.latest ? ` · 最近洞察` : ''} · 展开
       </button>
     );
   }
 
   const missing = (data.missingDomains || []).slice(0, 3);
-  const primary = data.dueCount
-    ? { label: `回答到期假设 · ${data.dueCount}`, to: '/hypotheses' }
-    : { label: '30 秒回顾', to: '/review?mode=quick' };
+  const primary = data.latest
+    ? { label: '看最近洞察', to: `/reports/${data.latest.id}` }
+    : { label: '跑一次洞察', to: '/observe' };
 
   return (
     <section className="wk">
@@ -41,20 +38,22 @@ export default function WeeklyCard({ data }) {
       </div>
       <div className="wk-line">
         <span><b>{data.notes}</b> 条记录</span>
-        <span className="wk-sep">·</span>
-        {data.dueCount
-          ? <span className="wk-due"><b>{data.dueCount}</b> 条假设到期</span>
-          : <span className="wk-muted">没有到期假设</span>}
         {missing.length > 0 && (
           <>
             <span className="wk-sep">·</span>
             <span className="wk-muted">{missing.join(' / ')} 没写</span>
           </>
         )}
+        {data.latest && (
+          <>
+            <span className="wk-sep">·</span>
+            <span className="wk-muted">最近洞察 · {data.latest.title}</span>
+          </>
+        )}
       </div>
       <div className="wk-acts">
         <button type="button" className="btn btn-sm btn-primary" onClick={() => nav(primary.to)}>{primary.label}</button>
-        <button type="button" className="btn btn-sm" onClick={() => nav('/observe')}>跑一次诊断</button>
+        <button type="button" className="btn btn-sm" onClick={() => nav('/review?mode=quick')}>30 秒回顾</button>
       </div>
     </section>
   );

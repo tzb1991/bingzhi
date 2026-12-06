@@ -8,12 +8,10 @@ import db, {
   allSettings, hardDeleteNote, purgeOldTrash,
 } from './db.js';
 import { IMAGE_DIR, PRODUCT_NAME, TRASH_DAYS, APP_ROOT, PORT } from './config.js';
-import { normalizeUserBody, htmlToText, parseObservations } from './text.js';
+import { normalizeUserBody } from './text.js';
 import { parsePackage, importPackage, rollbackBatch } from './flomo.js';
 import { listObservers, runObserver, translateNote, scopeOf, fetchNotes, resolveWindow } from './observers.js';
-import { latestDiagnosis, listDiagnoses, runDiagnosis } from './diagnosis.js';
 import { indexNote, summarize } from './signals.js';
-import { listHypotheses, recheckHypothesis, archiveHypothesis, createFromObservation, addRejection } from './hypotheses.js';
 import { testConnection } from './deepseek.js';
 
 /* ---------- 小工具 ---------- */
@@ -338,30 +336,34 @@ function deleteTag(payload) {
 
 /* ---------- 报告 ---------- */
 
-function reportOut(row, withMarkdown = false) {
-  const obs = db.prepare(`SELECT id,seq,title,angle_key,conclusion,evidence,counter,counter_note,selfcheck,saved_note_id
-      FROM observations WHERE report_id=? ORDER BY seq`).all(row.id)
-    .map((o) => ({
-      id: o.id,
-      seq: o.seq,
-      title: o.title,
-      angle_key: o.angle_key,
-      conclusion: o.conclusion,
-      counter_note: o.counter_note,
-      selfcheck: o.selfcheck,
-      evidence: JSON.parse(o.evidence || '[]'),
-      counter: JSON.parse(o.counter || '[]'),
-      savedNoteId: o.saved_note_id || null,
-      verdict: o.verdict || null,
-      verdictAt: o.verdict_at || null,
-    }));
+/** 旧报告是「观察 N / 角度 / 结论 / 证据」的结构化输出。
+ *  现在统一按自然语言展示：只留每组的结论句和最后那个提问，不再带引用原文。 */
+function legacyProse(row) {
+  const raw = String(row.raw_output || '');
+  if (!/^##\s*观察/m.test(raw)) return raw;
 
-  // 「## 一个提问」段不在结构化观察里，从原始输出里单独取出来
-  let question = '';
-  const raw = row.raw_output || '';
-  const qi = raw.search(/^##\s*一个提问/m);
-  if (qi >= 0) question = raw.slice(qi).replace(/^##\s*一个提问\s*/, '').trim();
+  const parts = db.prepare('SELECT conclusion FROM observations WHERE report_id=? ORDER BY seq')
+    .all(row.id)
+    .map((o) => String(o.conclusion || '').trim())
+    .filter(Boolean);
+  const qm = raw.match(/^##\s*一个提问\s*([\s\S]*)$/m);
+  if (qm && qm[1].trim()) parts.push(qm[1].trim());
+  if (parts.length) return parts.join('\n\n');
 
+  // 连结论都没解析出来的旧报告：至少把标题、字段名和编号去掉
+  return raw
+    .replace(/^##\s*(观察\s*\d+\s*[·・.]?\s*)?/gm, '')
+    .replace(/^##\s*一个提问\s*/gm, '')
+    .replace(/^\*\*(角度|结论|证据|反例|自检)\*\*\s*[:：]?\s*/gm, '')
+    .replace(/\[(\d{1,3})\]/g, '')
+    .replace(/\*\*/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** 一份洞察报告：正文就是模型写的那段自然语言，不再拆成条目 */
+function reportOut(row) {
+  const raw = legacyProse(row);
   return {
     id: row.id,
     observerId: row.observer_id,
@@ -376,92 +378,15 @@ function reportOut(row, withMarkdown = false) {
     model: row.model,
     status: row.status,
     error: row.error,
-    citationsOk: row.citations_ok,
-    citationsBad: row.citations_bad,
-    quotesOk: row.quotes_ok,
-    quotesBad: row.quotes_bad,
     issues: JSON.parse(row.issues || '[]'),
     warnings: JSON.parse(row.warnings || '[]'),
     round: row.round,
-    newAngles: row.new_angles,
-    dupAngles: row.dup_angles,
     meta: JSON.parse(row.meta || '{}'),
     createdAt: row.created_at,
-    question,
-    observations: obs,
-    ...(withMarkdown ? { markdown: row.markdown || '', rawOutput: row.raw_output || '' } : {}),
+    excerpt: excerptOf(raw, 150),
+    text: raw,
+    markdown: row.markdown || '',
   };
-}
-
-/** 把 [N] 映射成笔记，供前端点开抽屉 */
-function citationNotes(reportId, numbers) {
-  const out = {};
-  for (const no of numbers) {
-    const rn = db.prepare('SELECT note_id FROM report_notes WHERE report_id=? AND no=?').get(reportId, no);
-    if (!rn) continue;
-    const n = db.prepare('SELECT * FROM notes WHERE id=?').get(rn.note_id);
-    out[no] = n ? noteOut(n) : null;
-  }
-  return out;
-}
-
-/* ---------- 洞察 → 笔记 ---------- */
-
-/** 把一条观察存成普通笔记：结论 + 证据 + 反例 + 自检，
- *  并自动关联到引用的原文（note_links）。存过就返回原来那篇，不重复创建。 */
-function saveObservationNote(id) {
-  const o = db.prepare(`SELECT o.*, r.title AS report_title, r.window_label,
-      r.actual_start, r.actual_end
-    FROM observations o JOIN reports r ON r.id=o.report_id WHERE o.id=?`).get(id);
-  if (!o) throw new HttpError(404, '这条洞察不存在');
-
-  if (o.saved_note_id) {
-    const saved = db.prepare('SELECT * FROM notes WHERE id=? AND deleted_at IS NULL').get(o.saved_note_id);
-    if (saved) return { note: noteOut(saved), existed: true };
-    // 之前存的那篇进了回收站：清掉指针，允许重新存一份
-    db.prepare('UPDATE observations SET saved_note_id=NULL WHERE id=?').run(id);
-  }
-
-  const evidence = JSON.parse(o.evidence || '[]');
-  const counter = JSON.parse(o.counter || '[]');
-  const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  const lines = [
-    '#洞察',
-    '',
-    `**${flat(o.conclusion) || o.title}**`,
-    `来自「${flat(o.report_title)}」· ${o.window_label}${o.actual_start ? ` · ${o.actual_start} ~ ${o.actual_end}` : ''}`,
-    '',
-  ];
-
-  const pushItems = (label, items) => {
-    const rows = items.filter((e) => flat(e.quote) || flat(e.why));
-    if (!rows.length) return;
-    lines.push(`**${label}**`);
-    for (const e of rows) {
-      const quote = flat(e.quote);
-      const why = flat(e.why);
-      lines.push(`- ${quote ? `[${e.no}] 「${quote}」` : `[${e.no}]`}${why ? ` → ${why}` : ''}`);
-    }
-    lines.push('');
-  };
-  pushItems('证据', evidence);
-  if (counter.length) pushItems('反例', counter);
-  else if (o.counter_note) lines.push('**反例**', `- ${flat(o.counter_note)}`, '');
-  if (o.selfcheck) lines.push('**自检**', `- ${flat(o.selfcheck)}`, '');
-  if (o.angle_key) lines.push(`（角度：${flat(o.angle_key)}）`, '');
-
-  // [N] → report_notes → note_id，存成真正的关联边，而不是一段文字
-  const linked = [];
-  for (const e of [...evidence, ...counter]) {
-    const no = Number(e?.no);
-    if (!Number.isInteger(no)) continue;
-    const rn = db.prepare('SELECT note_id FROM report_notes WHERE report_id=? AND no=?').get(o.report_id, no);
-    if (rn && !linked.includes(rn.note_id)) linked.push(rn.note_id);
-  }
-
-  const note = createNote({ body: lines.join('\n'), links: linked.slice(0, 30) });
-  db.prepare('UPDATE observations SET saved_note_id=? WHERE id=?').run(note.id, id);
-  return { note, existed: false };
 }
 
 /* ---------- 回顾 / 统计 ---------- */
@@ -591,46 +516,26 @@ function statsPayload() {
   };
 }
 
-/** 本周一页：本周写了多少 + 最近一份洞察里最好的 3 条结论、1 个反例、1 个提问。
- *  不重新跑模型，先把已有的洞察接进每天的回顾里。 */
-/** 首页「本周」卡：记录数、到期假设、没写的领域 */
+/** 首页「本周」卡：记录数、没写的领域、最近一份洞察 */
 function homeWeek() {
   const win = resolveWindow('week');
   const notes = fetchNotes({ start: win.start, end: win.end });
   const sig = summarize(notes);
-  const d = new Date();
-  const p2 = (n) => String(n).padStart(2, '0');
-  const today = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
-  const dueRows = db.prepare(`SELECT id, title, check_due FROM hypotheses
-    WHERE status='open' AND check_due <= ? ORDER BY check_due ASC`).all(today);
+  const latest = db.prepare(`SELECT id, title, raw_output, created_at FROM reports
+    WHERE status LIKE 'done%' ORDER BY created_at DESC LIMIT 1`).get();
   return {
     weekStart: win.start,
     weekEnd: win.end,
     notes: notes.length,
     missingDomains: sig.missingDomains,
     domains: sig.domains,
-    dueCount: dueRows.length,
-    due: dueRows[0] || null,
+    latest: latest ? {
+      id: latest.id,
+      title: latest.title,
+      createdAt: latest.created_at,
+      excerpt: excerptOf(legacyProse(latest), 120),
+    } : null,
   };
-}
-
-/** 报告里的「像我」：收进假设库，并标记这条观察已确认 */
-function adoptObservation(id) {
-  const o = db.prepare('SELECT * FROM observations WHERE id=?').get(id);
-  if (!o) throw new HttpError(404, '这条观察不存在');
-  const hid = createFromObservation({ title: o.title, conclusion: o.conclusion, counter_note: o.counter_note });
-  db.prepare("UPDATE observations SET verdict='confirmed', verdict_at=?, verdict_by='adopt' WHERE id=?").run(now(), id);
-  return { hypothesisId: hid, duplicate: !hid };
-}
-
-/** 「不像我」：记进黑名单，下次不再提同角度 */
-function rejectObservation(id, note) {
-  const o = db.prepare('SELECT * FROM observations WHERE id=?').get(id);
-  if (!o) throw new HttpError(404, '这条观察不存在');
-  db.prepare("UPDATE observations SET verdict='refuted', verdict_note=?, verdict_at=?, verdict_by='reject' WHERE id=?")
-    .run(String(note || ''), now(), id);
-  addRejection(o.conclusion || o.title, note);
-  return { ok: true };
 }
 
 function weeklyPayload() {
@@ -655,38 +560,20 @@ function weeklyPayload() {
       ORDER BY created_at DESC LIMIT 1`).get();
   let latestReport = null;
   if (row) {
-    const rep = reportOut(row);
     latestReport = {
-      id: rep.id,
-      title: rep.title,
-      observerId: rep.observerId,
-      windowLabel: rep.windowLabel,
-      actualStart: rep.actualStart,
-      actualEnd: rep.actualEnd,
-      createdAt: rep.createdAt,
+      id: row.id,
+      title: row.title,
+      observerId: row.observer_id,
+      windowLabel: row.window_label,
+      actualStart: row.actual_start,
+      actualEnd: row.actual_end,
+      createdAt: row.created_at,
       isThisWeek: row.created_at.slice(0, 10) >= weekStart,
-      question: rep.question,
-      observations: rep.observations.slice(0, 3).map((o) => ({
-        id: o.id,
-        seq: o.seq,
-        title: o.title,
-        conclusion: o.conclusion,
-        angleKey: o.angle_key,
-        evidenceCount: o.evidence.length,
-        counter: o.counter,
-        counterNote: o.counter_note,
-        savedNoteId: o.savedNoteId,
-      })),
+      excerpt: excerptOf(legacyProse(row), 320),
     };
   }
 
-  // 本周通过「存成笔记」落下来的洞察；#洞察 是保存时写入的标签
-  const savedInsights = db.prepare(`SELECT n.* FROM notes n
-      JOIN note_tags t ON t.note_id=n.id
-      WHERE n.deleted_at IS NULL AND t.tag_path='洞察' AND n.day >= ? AND n.day <= ?
-      ORDER BY n.created_at DESC LIMIT 5`).all(weekStart, today).map((r) => noteOut(r));
-
-  return { weekStart, weekEnd: today, stats, topTags, latestReport, savedInsights };
+  return { weekStart, weekEnd: today, stats, topTags, latestReport };
 }
 
 /* ---------- 路由 ---------- */
@@ -703,7 +590,7 @@ export async function handleApi(req, res, url) {
     const hasKey = !!apiKey();
     return json(res, {
       product: PRODUCT_NAME,
-      counts: { ...c, hypothesesDue: db.prepare(`SELECT COUNT(*) c FROM hypotheses WHERE status='open' AND check_due <= date('now','localtime')`).get().c },
+      counts: c,
       tagRoots: tagTree().length,
       hasKey,
       model: modelName(),
@@ -738,13 +625,6 @@ export async function handleApi(req, res, url) {
       db.prepare('UPDATE notes SET deleted_at=? WHERE id=?').run(now(), id);
       return json(res, { ok: true });
     }
-  }
-
-  /* --- 洞察 → 笔记：把一条观察存成普通笔记，并关联回原文 --- */
-  mm = m(/^\/observations\/([\w-]+)\/note$/);
-  if (mm && method === 'POST') {
-    const result = saveObservationNote(mm[1]);
-    return json(res, result, result.existed ? 200 : 201);
   }
 
   /* --- 关联：一篇笔记指向另一篇。只存边，不改正文 --- */
@@ -808,13 +688,6 @@ export async function handleApi(req, res, url) {
   /* --- 回顾：每日一组 + 往年今日 --- */
   if (p === '/review' && method === 'GET') return json(res, reviewPayload(q));
   if (p === '/home/week' && method === 'GET') return json(res, homeWeek());
-  mm = m(/^\/observations\/([\w-]+)\/adopt$/);
-  if (mm && method === 'POST') return json(res, adoptObservation(mm[1]));
-  mm = m(/^\/observations\/([\w-]+)\/reject$/);
-  if (mm && method === 'POST') {
-    const body = await readJson(req);
-    return json(res, rejectObservation(mm[1], body.note));
-  }
   if (p === '/weekly' && method === 'GET') return json(res, weeklyPayload());
 
   /* --- 回收站 --- */
@@ -908,44 +781,6 @@ export async function handleApi(req, res, url) {
     return json(res, { items: listObservers().filter((o) => o.ready), counts: counts() });
   }
 
-  /* --- 综合诊断 --- */
-  if (p === '/diagnosis/latest' && method === 'GET') return json(res, latestDiagnosis());
-
-  /* --- 假设库 --- */
-  if (p === '/hypotheses' && method === 'GET') return json(res, listHypotheses());
-  mm = m(/^\/hypotheses\/([\w-]+)\/recheck$/);
-  if (mm && method === 'POST') {
-    const body = await readJson(req);
-    return json(res, recheckHypothesis(mm[1], body.verdict, body.note));
-  }
-  mm = m(/^\/hypotheses\/([\w-]+)\/archive$/);
-  if (mm && method === 'POST') return json(res, archiveHypothesis(mm[1]));
-  if (p === '/diagnosis/history' && method === 'GET') {
-    return json(res, { items: listDiagnoses(Math.min(Number(q.limit || 10), 30)) });
-  }
-  if (p === '/diagnosis/run' && method === 'GET') {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
-    try {
-      const out = await runDiagnosis({
-        windowSpec: q.window || 'all',
-        tags: (q.tags || '').split(',').filter(Boolean),
-        untagged: q.untagged === '1',
-        onEvent: send,
-      });
-      send({ type: 'done', diagnosis: out });
-    } catch (e) {
-      send({ type: 'error', message: e.message || String(e), code: e.kind || 'unknown' });
-    }
-    res.end();
-    return true;
-  }
-
   // 只有范围、不绑观察器：观察台标题那行数字 + 点卡片前的最小条数判断
   if (p === '/observe/scope' && method === 'POST') {
     const body = await readJson(req);
@@ -990,28 +825,14 @@ export async function handleApi(req, res, url) {
     if (q.status) { where.push('status=?'); args.push(q.status); }
     const rows = db.prepare(`SELECT * FROM reports ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY created_at DESC LIMIT 100`).all(...args);
-    return json(res, {
-      items: rows.map((r) => {
-        const first = (r.markdown || '').split('\n').find((l) => l.startsWith('**结论**')) || '';
-        return { ...reportOut(r), summary: first.replace(/\*\*/g, '').slice(0, 80) };
-      }),
-    });
+    return json(res, { items: rows.map(reportOut) });
   }
   mm = m(/^\/reports\/([\w-]+)$/);
   if (mm) {
     const id = mm[1];
     const row = db.prepare('SELECT * FROM reports WHERE id=?').get(id);
     if (!row) throw new HttpError(404, '报告不存在');
-    if (method === 'GET') {
-      const rep = reportOut(row, true);
-      const nums = new Set();
-      for (const o of rep.observations) {
-        for (const e of [...o.evidence, ...o.counter]) nums.add(e.no);
-      }
-      for (const n of (rep.rawOutput.match(/\[(\d{1,3})\]/g) || [])) nums.add(Number(n.slice(1, -1)));
-      rep.citedNotes = citationNotes(id, [...nums]);
-      return json(res, rep);
-    }
+    if (method === 'GET') return json(res, reportOut(row));
     if (method === 'PATCH') {
       const body = await readJson(req);
       if (body.title) db.prepare('UPDATE reports SET title=? WHERE id=?').run(String(body.title).slice(0, 80), id);
@@ -1050,12 +871,6 @@ export async function handleApi(req, res, url) {
       'Content-Disposition': `attachment; filename="${encodeURIComponent(row.title)}.md"`,
     });
     return res.end(row.markdown || '');
-  }
-
-  if (p === '/quality' && method === 'GET') {
-    const items = db.prepare('SELECT observer_id, COUNT(*) total FROM observations GROUP BY observer_id').all();
-    const angles = db.prepare("SELECT COUNT(DISTINCT angle_key) c FROM observations WHERE angle_key<>''").get().c;
-    return json(res, { items, angles });
   }
 
   /* --- 设置 --- */

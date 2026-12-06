@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api, streamObserver, streamDiagnosis } from '../api.js';
+import { useSearchParams } from 'react-router-dom';
+import { api, streamObserver } from '../api.js';
 import { useToast, Spinner } from '../ui.jsx';
 import { useApp } from '../App.jsx';
+import InsightResult from '../components/InsightResult.jsx';
 
 const WINDOWS = [
   { spec: 'all', label: '全部笔记' },
@@ -45,54 +46,12 @@ const ICONS = {
 
 const iconOf = (cat) => ICONS[cat] || ICONS.觉察;
 
-const dxTime = (iso) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-};
-
-function DxCard({ card, index }) {
-  return (
-    <article className="dx-card">
-      <div className="dx-card-head">
-        <span className="dx-num">{String(index + 1).padStart(2, '0')}</span>
-        <h3>{card.title}</h3>
-        <span className="dx-tag">{card.layer}</span>
-        <span className="dx-conf">置信度 {card.confidence}</span>
-      </div>
-      <p className="dx-statement">{card.statement}</p>
-      <dl className="dx-rows">
-        <div><dt>代价</dt><dd>{card.cost}</dd></div>
-        <div><dt>反例</dt><dd>{card.counter}</dd></div>
-        <div><dt>证伪</dt><dd>{card.falsify}</dd></div>
-        <div><dt>实验</dt><dd>
-          {card.experiment.plan}
-          {card.experiment.metric ? <span className="dx-metric"> · 观察：{card.experiment.metric}</span> : null}
-          <span className="dx-metric"> · {card.experiment.checkAfterDays} 天后复检</span>
-        </dd></div>
-        {card.blindspot ? <div><dt>盲区</dt><dd>{card.blindspot}</dd></div> : null}
-      </dl>
-      <div className="dx-ev">
-        {card.evidence.map((e) => (
-          <div key={`${e.no}-${e.noteId}`} className="dx-ev-row">
-            <span className="dx-ev-no">[{e.no}]</span>
-            <span className="dx-ev-q">「{e.quote}」</span>
-            <span className="dx-ev-d">{e.date}</span>
-          </div>
-        ))}
-      </div>
-    </article>
-  );
-}
-
 const readSaved = () => {
   try { return JSON.parse(localStorage.getItem(RANGE_KEY)) || {}; } catch { return {}; }
 };
 
+/** AI 洞察：这里只有三件事——选视角、选范围、点分析。结果就是下面那段话。 */
 export default function Observe() {
-  const nav = useNavigate();
   const toast = useToast();
   const { boot } = useApp();
   const noKey = !boot?.hasKey;
@@ -107,7 +66,6 @@ export default function Observe() {
 
   const [observers, setObservers] = useState([]);
   const [flatTags, setFlatTags] = useState([]);
-  const [latest, setLatest] = useState(null);
   const [win, setWin] = useState(initialWin);
   const [custom, setCustom] = useState({
     a: qCustom ? qCustom[1] : (saved.a || ''),
@@ -117,24 +75,22 @@ export default function Observe() {
   const [untagged, setUntagged] = useState(!!saved.untagged);
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState(null);
+  const [selectedId, setSelectedId] = useState('');
   const [running, setRunning] = useState(null);
-  const [progress, setProgress] = useState(null);
   const [buf, setBuf] = useState('');
+  const [runWindow, setRunWindow] = useState('');
+  const [result, setResult] = useState(null);
   const [err, setErr] = useState(null);
-  const [dx, setDx] = useState(null);
-  const [dxRunning, setDxRunning] = useState(false);
-  const [dxStage, setDxStage] = useState('');
-  const [dxErr, setDxErr] = useState(null);
   const popRef = useRef(null);
-  const liveRef = useRef(null);
+  const resultRef = useRef(null);
+  const closerRef = useRef(null);
 
   useEffect(() => {
     Promise.all([api.observers(), api.tags()]).then(([o, t]) => {
       setObservers(o.items);
       setFlatTags(t.flat);
     });
-    api.weekly().then((d) => setLatest(d.latestReport)).catch(() => {});
-    api.diagnosisLatest().then((d) => { if (d) setDx(d); }).catch(() => {});
+    return () => closerRef.current?.();
   }, []);
 
   const windowSpec = win === 'custom'
@@ -169,6 +125,14 @@ export default function Observe() {
     };
   }, [open]);
 
+  useEffect(() => {
+    if (running || result) {
+      const t = setTimeout(() => resultRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [running, result]);
+
   const focusText = useMemo(() => {
     if (untagged) return '未分类的笔记';
     if (tags.length === 1) return `#${tags[0]}`;
@@ -176,35 +140,43 @@ export default function Observe() {
     return '全部笔记';
   }, [tags, untagged]);
 
-  const start = (o) => {
-    if (running) return;
+  const selected = observers.find((o) => o.id === selectedId) || null;
+
+  const start = () => {
+    if (!selected || running) return;
     if (noKey) { toast('还没配 DeepSeek Key，去设置里填一个就能跑洞察', 'err'); return; }
-    if (!scope) { toast('还在数这个范围有多少条，稍等一下', 'err'); return; }
-    if (scope.noteCount < o.minNotes) {
-      toast(`这个范围只有 ${scope.noteCount} 条，「${o.name}」至少要 ${o.minNotes} 条`, 'err');
+    if (!scope || !windowSpec) { toast('还在数这个范围有多少条，稍等一下', 'err'); return; }
+    if (scope.noteCount < selected.minNotes) {
+      toast(`这个范围只有 ${scope.noteCount} 条，「${selected.name}」至少要 ${selected.minNotes} 条`, 'err');
       setOpen(true);
       return;
     }
-    setRunning(o.id); setBuf(''); setErr(null); setProgress(null);
-    streamObserver(o.id, { window: windowSpec, tags, untagged }, {
-      meta: (m) => setProgress({ batch: 1, total: m.batches || 1 }),
-      progress: (m) => setProgress({ batch: m.batch, total: m.total }),
-      delta: (m) => setBuf((b) => b + m.text),
-      done: (m) => { setRunning(null); nav(`/reports/${m.reportId}`); },
-      error: (m) => { setRunning(null); setErr(m.message); },
-    });
-    setTimeout(() => liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 80);
-  };
 
-  const runDiagnosis = () => {
-    if (dxRunning || !windowSpec) return;
-    setDxRunning(true);
-    setDxErr(null);
-    setDxStage('正在读信号…');
-    streamDiagnosis({ window: windowSpec, tags, untagged }, {
-      stage: (m) => setDxStage(m.message || '诊断中…'),
-      done: (m) => { setDx(m.diagnosis); setDxRunning(false); setDxStage(''); },
-      error: (m) => { setDxErr(m.message || '诊断失败'); setDxRunning(false); setDxStage(''); },
+    setRunning(selected);
+    setBuf('');
+    setRunWindow('');
+    setResult(null);
+    setErr(null);
+
+    let label = '';
+    closerRef.current = streamObserver(selected.id, { window: windowSpec, tags, untagged }, {
+      meta: (m) => { label = m.window?.label || ''; setRunWindow(label); },
+      delta: (m) => setBuf((b) => b + m.text),
+      done: (m) => {
+        closerRef.current = null;
+        setRunning(null);
+        setResult({
+          text: m.text || '',
+          observerName: selected.name,
+          windowLabel: label,
+          at: new Date().toISOString(),
+        });
+      },
+      error: (m) => {
+        closerRef.current = null;
+        setRunning(null);
+        setErr(m.message || '这次没跑成');
+      },
     });
   };
 
@@ -213,106 +185,108 @@ export default function Observe() {
     setTags((l) => (l.includes(path) ? l.filter((x) => x !== path) : [...l, path]));
   };
 
+  const n = scope ? scope.noteCount : null;
+  const tooFew = selected && n != null && n < selected.minNotes;
+
   return (
     <div className="page page-wide">
       <div className="obs-hero">
-        <div className="obs-hero-top">
-          <div>
-            <div className="obs-kicker">AI 洞察</div>
-            <h1 className="obs-title">选择任意视角，开始<em>洞察</em></h1>
-            <p className="obs-sub">每个视角读一段时间里的全部笔记，写出带证据和反例的结论；不是聊天，也不是摘要。</p>
-          </div>
-          <button type="button" className="btn btn-sm obs-history" onClick={() => nav('/reports')}>
-            历史洞察 · {boot?.counts?.reports ?? 0}
-          </button>
-        </div>
+        <div className="obs-kicker">AI 洞察</div>
+        <h1 className="obs-title">选一个视角，读<em>这段时间</em></h1>
+        <p className="obs-sub">它读完这段时间的全部笔记，写一段有组织的判断。不是聊天，也不是摘要。</p>
+      </div>
 
-        <div className="obs-scope">
-          <span><b>{scope ? scope.noteCount : '—'}</b> 条笔记</span>
-          <span className="sep">/</span>
-          <span><b>{scope ? scope.tagCount : '—'}</b> 标签</span>
-          <span className="sep">/</span>
-          <span><b>{scope ? scope.days : '—'}</b> 天</span>
-          <button className={`scope-edit ${open ? 'on' : ''}`} onClick={() => setOpen((v) => !v)}>
-            {open ? '收起' : '修改范围'}
-          </button>
-          {scope?.actualStart && (
-            <span className="obs-span">{scope.actualStart} ~ {scope.actualEnd}</span>
-          )}
-          {running && <span className="obs-running"><Spinner dark /> 正在归纳</span>}
+      <div className="obs-scope">
+        <button
+          type="button"
+          className={`scope-trigger ${open ? 'on' : ''}`}
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+        >
+          <span className="scope-trigger-label">范围</span>
+          <span className="scope-trigger-value">{focusText}</span>
+          <span className="scope-trigger-count">{n == null ? '—' : `${n} 条`}</span>
+          <span className="scope-trigger-caret" aria-hidden="true">{open ? '收起' : '修改'}</span>
+        </button>
 
-          {open && (
-            <div className="scope-pop" ref={popRef}>
-              <div className="scope-row">
-                <span className="scope-lab">时间</span>
-                <div className="seg">
-                  {WINDOWS.map((w) => (
-                    <button key={w.spec} className={win === w.spec ? 'on' : ''} onClick={() => setWin(w.spec)}>{w.label}</button>
-                  ))}
-                  <button className={win === 'custom' ? 'on' : ''} onClick={() => setWin('custom')}>自定义</button>
-                </div>
-              </div>
+        {running && <span className="obs-running"><Spinner dark /> 正在读这些笔记</span>}
 
-              {win === 'custom' && (
-                <div className="scope-row">
-                  <span className="scope-lab" />
-                  <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                    <input className="input" type="date" style={{ width: 148 }} value={custom.a} onChange={(e) => setCustom({ ...custom, a: e.target.value })} />
-                    <span className="muted">~</span>
-                    <input className="input" type="date" style={{ width: 148 }} value={custom.b} onChange={(e) => setCustom({ ...custom, b: e.target.value })} />
-                  </span>
-                </div>
-              )}
-
-              <div className="scope-row" style={{ alignItems: 'flex-start' }}>
-                <span className="scope-lab" style={{ paddingTop: 4 }}>标签</span>
-                <div className="scope-tags">
-                  <span
-                    className={`chip ${untagged ? 'chip-tag' : ''}`}
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => { setUntagged((v) => !v); setTags([]); }}
-                  >未分类</span>
-                  {flatTags.map((t) => {
-                    const on = tags.includes(t.path);
-                    return (
-                      <span
-                        key={t.path}
-                        className={`chip ${on ? 'chip-tag' : ''}`}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => toggleTag(t.path)}
-                      >#{t.path}<span style={{ opacity: 0.55, marginLeft: 4 }}>{t.branch_count}</span></span>
-                    );
-                  })}
-                  <span className="small muted" style={{ alignSelf: 'center' }}>不选就是全部</span>
-                </div>
-              </div>
-
-              <div className="scope-foot">
-                <span className="small muted">
-                  {scope ? `这一份：${focusText} · ${scope.noteCount} 条 · ${scope.days} 天` : '这个范围还没有笔记'}
-                </span>
-                <button className="btn btn-sm btn-primary" onClick={() => setOpen(false)}>好了</button>
+        {open && (
+          <div className="scope-pop" ref={popRef}>
+            <div className="scope-row">
+              <span className="scope-lab">时间</span>
+              <div className="seg">
+                {WINDOWS.map((w) => (
+                  <button key={w.spec} className={win === w.spec ? 'on' : ''} onClick={() => setWin(w.spec)}>{w.label}</button>
+                ))}
+                <button className={win === 'custom' ? 'on' : ''} onClick={() => setWin('custom')}>自定义</button>
               </div>
             </div>
-          )}
-        </div>
+
+            {win === 'custom' && (
+              <div className="scope-row">
+                <span className="scope-lab" />
+                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                  <input className="input" type="date" style={{ width: 148 }} value={custom.a} onChange={(e) => setCustom({ ...custom, a: e.target.value })} />
+                  <span className="muted">~</span>
+                  <input className="input" type="date" style={{ width: 148 }} value={custom.b} onChange={(e) => setCustom({ ...custom, b: e.target.value })} />
+                </span>
+              </div>
+            )}
+
+            <div className="scope-row" style={{ alignItems: 'flex-start' }}>
+              <span className="scope-lab" style={{ paddingTop: 4 }}>标签</span>
+              <div className="scope-tags">
+                <span
+                  className={`chip ${untagged ? 'chip-tag' : ''}`}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => { setUntagged((v) => !v); setTags([]); }}
+                >未分类</span>
+                {flatTags.map((t) => {
+                  const on = tags.includes(t.path);
+                  return (
+                    <span
+                      key={t.path}
+                      className={`chip ${on ? 'chip-tag' : ''}`}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => toggleTag(t.path)}
+                    >#{t.path}<span style={{ opacity: 0.55, marginLeft: 4 }}>{t.branch_count}</span></span>
+                  );
+                })}
+                <span className="small muted" style={{ alignSelf: 'center' }}>不选就是全部</span>
+              </div>
+            </div>
+
+            <div className="scope-foot">
+              <span className="small muted">
+                {scope
+                  ? `${scope.actualStart || ''} ~ ${scope.actualEnd || ''} · ${scope.noteCount} 条 · ${scope.days} 天`
+                  : '这个范围还没有笔记'}
+              </span>
+              <button className="btn btn-sm btn-primary" onClick={() => setOpen(false)}>好了</button>
+            </div>
+          </div>
+        )}
       </div>
 
       {noKey && (
         <div className="notice notice-info">
-          还没有配置 DeepSeek Key。记笔记、搜索、回顾、统计都不需要它；想跑观察器，去 <a href="/settings" className="ghost-link">设置</a> 填一个。
+          还没有配置 DeepSeek Key。记笔记、搜索、回顾、统计都不需要它；想跑洞察，去 <a href="/settings" className="ghost-link">设置</a> 填一个。
         </div>
       )}
 
       <div className="obs-grid">
         {observers.map((o) => {
-          const busy = running === o.id;
-          const short = scope && scope.noteCount < o.minNotes;
+          const busy = running?.id === o.id;
+          const on = selectedId === o.id;
+          const short = n != null && n < o.minNotes;
           return (
             <button
               key={o.id}
-              className={`obs-card ${busy ? 'busy' : ''} ${running && !busy ? 'dim' : ''} ${noKey ? 'dim' : ''} ${short ? 'short' : ''}`}
-              onClick={() => start(o)}
+              type="button"
+              aria-pressed={on}
+              className={`obs-card ${on ? 'selected' : ''} ${busy ? 'busy' : ''} ${running && !busy ? 'dim' : ''} ${noKey ? 'dim' : ''} ${short ? 'short' : ''}`}
+              onClick={() => setSelectedId(o.id)}
               disabled={!!running || noKey}
             >
               <span className="obs-ico" aria-hidden="true">
@@ -323,8 +297,11 @@ export default function Observe() {
               <span className="obs-body">
                 <span className="obs-cat">{o.category}</span>
                 <span className="obs-name">{o.name}</span>
-                <span className="obs-line">{busy ? '正在读这些笔记，归纳中…' : o.oneLiner}</span>
-                <span className="obs-foot">{o.minNotes} 条起 · <em>开始洞察</em> →</span>
+                <span className="obs-line">{o.oneLiner}</span>
+                <span className="obs-foot">
+                  {short ? `这个范围不足 ${o.minNotes} 条` : `${o.minNotes} 条起`}
+                  <em>{on ? '已选' : '选它'}</em>
+                </span>
               </span>
               {busy && <span className="obs-busy"><Spinner /></span>}
             </button>
@@ -333,106 +310,36 @@ export default function Observe() {
         {!observers.length && <div className="empty">还没有可用的视角</div>}
       </div>
 
-      <section className="dx">
-        <div className="dx-head">
-          <div>
-            <div className="obs-kicker">综合诊断 <span className="dx-beta">实验</span></div>
-            <h2>看见模式，也看见盲区</h2>
-            <p className="dx-sub">把信号、历史结论和原文放在一起，给 1–3 张可证伪的假设卡：代价、反例、置信度、证伪条件，和一个本周能做的小实验。</p>
-          </div>
-          <div className="dx-acts">
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={!!running || dxRunning || noKey || !scope || scope.noteCount < 8}
-              onClick={runDiagnosis}
-            >
-              {dxRunning ? <><Spinner dark /> {dxStage || '诊断中…'}</> : '开始诊断'}
-            </button>
-            <button type="button" className="btn btn-sm" onClick={() => nav('/hypotheses')}>假设库</button>
-          </div>
-        </div>
-
-        {dxErr && <div className="notice" style={{ marginTop: 12 }}><strong>没跑成：</strong>{dxErr}</div>}
-
-        {dx && (
-          <div className="dx-out">
-            <div className="dx-meta">
-              {dx.windowLabel} · {dx.noteCount} 条 · {dxTime(dx.createdAt)} 生成
-              {dx.hypotheses ? <span> · 新入库 {dx.hypotheses} 条假设</span> : null}
-              {dx.issues?.length ? <span className="dx-issues"> · 丢弃 {dx.issues.length} 项不合格内容</span> : null}
-            </div>
-            <div className="dx-cards">
-              {dx.cards.map((c, i) => <DxCard key={`${c.title}-${i}`} card={c} index={i} />)}
-            </div>
-            {(dx.blindspots?.length > 0 || dx.question) && (
-              <div className="dx-foot">
-                {dx.blindspots?.length > 0 && (
-                  <div className="dx-blind">
-                    <b>这份样本没照到的地方</b>
-                    <ul>{dx.blindspots.map((b) => <li key={b}>{b}</li>)}</ul>
-                  </div>
-                )}
-                {dx.question && <p className="dx-question">{dx.question}</p>}
-              </div>
-            )}
-          </div>
-        )}
-
-        {!dx && !dxRunning && (
-          <p className="small muted" style={{ marginTop: 6 }}>
-            第一次要十几秒：先读信号，再找模式和盲区。结论会存下来，下次进来直接看到。
-          </p>
-        )}
-      </section>
-
-      {latest?.observations?.length > 0 && (
-        <section className="obs-latest">
-          <div className="obs-latest-head">
-            <div>
-              <div className="obs-kicker">最近一份洞察</div>
-              <h2>{latest.title}</h2>
-              <span className="obs-latest-meta">{latest.windowLabel} · {latest.createdAt.slice(0, 16)}</span>
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => nav(`/reports/${latest.id}`)}>
-              继续读 →
-            </button>
-          </div>
-          <div className="obs-latest-list">
-            {latest.observations.map((o) => (
-              <button
-                type="button"
-                key={o.id}
-                className="obs-latest-row"
-                onClick={() => nav(`/reports/${latest.id}`)}
-              >
-                <span className="obs-latest-num">{String(o.seq).padStart(2, '0')}</span>
-                <span className="obs-latest-conc">{o.conclusion || o.title}</span>
-              </button>
-            ))}
-          </div>
-          {latest.question && <p className="obs-latest-q">{latest.question}</p>}
-        </section>
-      )}
-
-      {!running && scope && scope.noteCount === 0 && (
-        <div className="small muted" style={{ marginTop: 14 }}>
-          这个范围里没有笔记。点「修改范围」换成全部笔记，或者去掉标签聚焦。
-        </div>
-      )}
+      <div className="obs-run">
+        <button
+          type="button"
+          className="btn btn-primary obs-run-btn"
+          onClick={start}
+          disabled={!selected || !!running || noKey || !scope}
+        >
+          {running ? <><Spinner dark /> 正在分析…</> : '开始分析'}
+        </button>
+        <span className="small muted">
+          {selected
+            ? `${selected.name} · ${focusText} · ${n == null ? '—' : `${n} 条笔记`}`
+            : '先选一个视角'}
+          {tooFew ? ' · 这个范围太短，换大一点再试' : ''}
+        </span>
+      </div>
 
       {err && <div className="notice" style={{ marginTop: 16 }}><strong>没跑成：</strong>{err}</div>}
 
-      {running && (
-        <div className="obs-live" ref={liveRef}>
-          <div className="obs-live-head">
-            <Spinner dark />
-            <span>正在读 {scope?.noteCount ?? ''} 条笔记（{focusText}）
-              {progress && progress.total > 1 ? ` · 第 ${progress.batch}/${progress.total} 批` : ''}
-              ，边读边写，首段通常十几秒</span>
-          </div>
-          <div className="streaming blink">{buf || '…'}</div>
-        </div>
+      {(running || result) && (
+        <section className="obs-result" ref={resultRef}>
+          <InsightResult
+            text={running ? buf : result.text}
+            observer={running ? running.name : result.observerName}
+            windowLabel={running ? runWindow : result.windowLabel}
+            createdAt={running ? '' : result.at}
+            streaming={!!running}
+          />
+          {!running && result && <p className="obs-result-note">已存入历史洞察</p>}
+        </section>
       )}
     </div>
   );

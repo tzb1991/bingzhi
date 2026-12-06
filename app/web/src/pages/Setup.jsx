@@ -133,7 +133,7 @@ export default function Setup() {
         <div className="card">
           <div className="form-label">第三步 · 跑第一次洞察</div>
           <div className="small muted" style={{ marginBottom: 14 }}>
-            AI 洞察不是聊天框。它读一整段时间的全部笔记，输出带原文出处的结论，并强制写出反例。
+            AI 洞察不是聊天框。它读一整段时间的全部笔记，写出一段有组织的判断——不是摘要，也不是分点罗列。
           </div>
           <div style={{ display: 'grid', gap: 10 }}>
             {(boot?.observers || []).map((o) => (

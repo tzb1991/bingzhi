@@ -290,7 +290,7 @@ export function counts() {
     tags: one('SELECT COUNT(DISTINCT tag_path) c FROM note_tags t JOIN notes n ON n.id=t.note_id WHERE n.deleted_at IS NULL'),
     chars: one('SELECT COALESCE(SUM(char_count),0) c FROM notes WHERE deleted_at IS NULL'),
     images: one(`SELECT COUNT(*) c FROM note_images i JOIN notes n ON n.id=i.note_id WHERE n.deleted_at IS NULL`),
-    reports: one("SELECT COUNT(*) c FROM reports WHERE status LIKE 'done%'"),
+    reports: one('SELECT COUNT(*) c FROM reports'),
     trash: one('SELECT COUNT(*) c FROM notes WHERE deleted_at IS NOT NULL'),
   };
 }
