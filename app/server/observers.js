@@ -4,6 +4,7 @@ import path from 'node:path';
 import db, { now, uid, modelName } from './db.js';
 import { OBSERVER_DIR, MAX_CHARS_PER_RUN, TOKEN_PER_CHAR } from './config.js';
 import { chatStream, ModelError } from './deepseek.js';
+import { PERSON_RULE } from './text.js';
 
 /* ---------------- 配置 ---------------- */
 
@@ -299,7 +300,7 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
   const warnings = est.warnings;
   const sameRuns = est.sameRuns;
 
-  const system = inc.text ? `${obs.systemPrompt.replace(/\s+$/, '')}\n\n${inc.text}` : obs.systemPrompt;
+  const system = `${obs.systemPrompt.replace(/\s+$/, '')}\n\n${PERSON_RULE}${inc.text ? `\n\n${inc.text}` : ''}`;
 
   const reportId = uid();
   db.prepare(`INSERT INTO reports

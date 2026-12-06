@@ -4,6 +4,12 @@
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
+/** 所有给模型看的硬规则里共用：称呼笔记主人一律用「你」 */
+export const PERSON_RULE = [
+  '【人称】指笔记主人时一律用「你」（判断、线索、结尾提问都一样）；描述笔记里的其他人时正常用「他 / 她」。不要用「作者 / 用户 / 笔记主人」指代主人。',
+  '引用原文时照原样引用，不要改原文里的人称。',
+].join('\n');
+
 export function unescapeHtml(s) {
   return s.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (m, code) => {
     if (code[0] === '#') {
