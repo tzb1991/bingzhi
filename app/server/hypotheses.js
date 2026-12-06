@@ -140,6 +140,41 @@ export function recheckHypothesis(id, verdict, note = '') {
   return out(db.prepare('SELECT * FROM hypotheses WHERE id=?').get(id));
 }
 
+/** 从一条观察（报告里的结论）收进假设库：没有代价/实验字段，先按最少信息落库 */
+export function createFromObservation(o) {
+  if (!o || !o.conclusion) return null;
+  if (existingLike(o.conclusion)) return null;
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  const days = 14;
+  db.prepare(`INSERT INTO hypotheses
+    (id, diagnosis_id, title, layer, statement, cost, counter, confidence, falsify,
+     experiment_plan, experiment_metric, check_after_days, check_due, blindspot, evidence,
+     status, created_at, updated_at)
+    VALUES (?, NULL, ?, '行为', ?, '', ?, '低', '', '', '', ?, ?, '', '[]', 'open', ?, ?)`)
+    .run(id, o.title || o.conclusion.slice(0, 12), o.conclusion, o.counter_note || '', days, afterDays(days), now, now);
+  return id;
+}
+
+function existingLike(statement) {
+  return db.prepare("SELECT statement FROM hypotheses WHERE status IN ('open','confirmed')").all()
+    .some((r) => same(r.statement, statement));
+}
+
+/** 记下「不像我」：进黑名单，之后诊断与同类观察都不再提 */
+export function addRejection(statement, note = '') {
+  const text = String(statement || '').trim();
+  if (!text) return null;
+  const id = randomUUID();
+  db.prepare('INSERT INTO rejected_claims (id, statement, note, created_at) VALUES (?,?,?,?)')
+    .run(id, text.slice(0, 300), String(note || '').slice(0, 300), new Date().toISOString());
+  return id;
+}
+
+export function rejectedClaims(limit = 8) {
+  return db.prepare('SELECT statement FROM rejected_claims ORDER BY created_at DESC LIMIT ?').all(limit).map((r) => r.statement);
+}
+
 export function archiveHypothesis(id) {
   const row = db.prepare('SELECT * FROM hypotheses WHERE id=?').get(id);
   if (!row) { const e = new Error('假设不存在'); e.status = 404; throw e; }

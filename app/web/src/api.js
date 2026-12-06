@@ -67,6 +67,10 @@ export const api = {
   diagnosisLatest: () => req('/diagnosis/latest'),
   diagnosisHistory: (limit = 10) => req(`/diagnosis/history?limit=${limit}`),
 
+  homeWeek: () => req('/home/week'),
+  adoptObservation: (id) => req(`/observations/${id}/adopt`, { method: 'POST' }),
+  rejectObservation: (id, note) => req(`/observations/${id}/reject`, { method: 'POST', body: { note } }),
+
   hypotheses: () => req('/hypotheses'),
   recheckHypothesis: (id, body) => req(`/hypotheses/${id}/recheck`, { method: 'POST', body }),
   archiveHypothesis: (id) => req(`/hypotheses/${id}/archive`, { method: 'POST' }),

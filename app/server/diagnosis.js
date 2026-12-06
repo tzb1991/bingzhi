@@ -15,7 +15,7 @@ import { scopeOf, fetchNotes, buildContext, resolveWindow } from './observers.js
 import { summarize } from './signals.js';
 import { chat } from './deepseek.js';
 import { log } from './log.js';
-import { createFromDiagnosis, openHypotheses } from './hypotheses.js';
+import { createFromDiagnosis, openHypotheses, rejectedClaims } from './hypotheses.js';
 
 const MIN_NOTES = 8;
 const MAX_CONTEXT_CHARS = 45000;
@@ -184,6 +184,7 @@ export async function runDiagnosis({ windowSpec = 'all', tags = [], untagged = f
   });
 
   const openHyp = openHypotheses(6);
+  const rejected = rejectedClaims(8);
   const hypText = openHyp.length
     ? openHyp.map((h, i) => `${i + 1}. [${h.layer}] ${h.statement}（${h.checkDue} 复检）`).join('\n')
     : '（还没有待检验的假设）';
@@ -192,6 +193,7 @@ export async function runDiagnosis({ windowSpec = 'all', tags = [], untagged = f
     `【范围】${win.label}，${notes.length} 条笔记${truncated ? `（样本过长，只取最近 ${notes.length} 条，另有 ${truncated} 条未送入）` : ''}`,
     `【信号摘要】\n${JSON.stringify(signals)}`,
     `【还在检验的假设（不要重复；有新证据能推翻它就直接说）】\n${hypText}`,
+    `【用户明确说过「不像我」的判断（禁止再输出同角度）】\n${rejected.length ? rejected.map((x, i) => `${i + 1}. ${x}`).join('\n') : '（暂无）'}`,
     `【已有结论（不要复述；要在此基础上更深一层，或指出它站不住的地方）】\n${history}`,
     `【笔记】\n${buildContext(notes)}`,
   ].join('\n\n');

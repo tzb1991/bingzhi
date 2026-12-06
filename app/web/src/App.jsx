@@ -163,6 +163,7 @@ function Sidebar({ open, onClose }) {
             </NavLink>
             <NavLink to="/hypotheses" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
               <span>假设库</span>
+              {boot?.counts?.hypothesesDue > 0 && <span className="side-dot" title="有假设到期" />}
             </NavLink>
 
             <div className="side-label">数据</div>

@@ -154,6 +154,14 @@ CREATE TABLE IF NOT EXISTS note_signals (
   updated_at TEXT NOT NULL
 );
 
+/* 用户明确说过「不像我」的判断：下次生成时禁止再提同角度 */
+CREATE TABLE IF NOT EXISTS rejected_claims (
+  id         TEXT PRIMARY KEY,
+  statement  TEXT NOT NULL,
+  note       TEXT,
+  created_at TEXT NOT NULL
+);
+
 /* 假设库：诊断卡片落成可复检的假设，状态机 open → confirmed / refuted */
 CREATE TABLE IF NOT EXISTS hypotheses (
   id                TEXT PRIMARY KEY,

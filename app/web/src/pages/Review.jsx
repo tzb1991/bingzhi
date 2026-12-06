@@ -158,12 +158,51 @@ function WeeklyCard({
   );
 }
 
+function QuickCard({ week, note, onAnswer, onOpenNote, busy }) {
+  if (!week) return <div className="empty" style={{ padding: 28 }}><Spinner dark /></div>;
+  const due = week.due;
+  return (
+    <section className="quick">
+      <div className="quick-kicker">30 秒回顾</div>
+      {due ? (
+        <div className="quick-block">
+          <div className="quick-label">一条到期假设 · {due.check_due}</div>
+          <p className="quick-statement">{due.title}</p>
+          <div className="quick-acts">
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAnswer(due.id, 'confirmed')}>还成立</button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAnswer(due.id, 'refuted')}>不成立</button>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => onAnswer(due.id, 'unsure')}>说不好</button>
+          </div>
+        </div>
+      ) : (
+        <div className="quick-block">
+          <div className="quick-label">没有到期的假设</div>
+          <p className="quick-muted">去观察台跑一次诊断，才会有值得跟的假设。</p>
+        </div>
+      )}
+      {week.missingDomains?.length > 0 && (
+        <div className="quick-block">
+          <div className="quick-label">这周没写</div>
+          <p className="quick-muted">{week.missingDomains.join(' / ')}——没写不等于没有，只是这周这条线索缺席。</p>
+        </div>
+      )}
+      {note && (
+        <div className="quick-block">
+          <div className="quick-label">翻到一条旧笔记</div>
+          <ReviewCard note={note} onOpen={onOpenNote} />
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function Review() {
   const nav = useNavigate();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const tag = params.get('tag') || '';
   const seed = params.get('seed') || '';
+  const mode = params.get('mode') || 'quick';
 
   const [data, setData] = useState(null);
   const [tags, setTags] = useState([]);
@@ -173,13 +212,35 @@ export default function Review() {
   const [weekly, setWeekly] = useState(null);
   const [weeklyOpen, setWeeklyOpen] = useState(true);
   const [savingId, setSavingId] = useState(null);
+  const [week, setWeek] = useState(null);
+  const [answerBusy, setAnswerBusy] = useState(false);
 
   useEffect(() => { api.tags().then((d) => setTags(d.flat)).catch(() => {}); }, []);
   useEffect(() => {
     let alive = true;
     api.weekly().then((r) => { if (alive) setWeekly(r); }).catch(() => {});
+    api.homeWeek().then((r) => { if (alive) setWeek(r); }).catch(() => {});
     return () => { alive = false; };
   }, []);
+
+  const answerHypothesis = async (id, verdict) => {
+    setAnswerBusy(true);
+    try {
+      await api.recheckHypothesis(id, { verdict });
+      setWeek(await api.homeWeek());
+      toast(verdict === 'confirmed' ? '记下了：还成立' : verdict === 'refuted' ? '记下了：不成立' : '先放着，14 天后再问', 'ok');
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setAnswerBusy(false);
+    }
+  };
+
+  const setMode = (m) => {
+    const next = new URLSearchParams(params);
+    next.set('mode', m);
+    setParams(next, { replace: true });
+  };
 
   useEffect(() => {
     let alive = true;
@@ -254,7 +315,23 @@ export default function Review() {
         </span>
       </div>
 
-      {weekly && (
+      <div className="seg review-tabs">
+        <button className={mode === 'quick' ? 'on' : ''} onClick={() => setMode('quick')}>30 秒</button>
+        <button className={mode === 'week' ? 'on' : ''} onClick={() => setMode('week')}>3 分钟</button>
+        <button className={mode === 'flip' ? 'on' : ''} onClick={() => setMode('flip')}>随便翻翻</button>
+      </div>
+
+      {mode === 'quick' && (
+        <QuickCard
+          week={week}
+          note={daily[0] || null}
+          onAnswer={answerHypothesis}
+          onOpenNote={setActive}
+          busy={answerBusy}
+        />
+      )}
+
+      {mode === 'week' && weekly && (
         <WeeklyCard
           data={weekly}
           open={weeklyOpen}
@@ -268,7 +345,7 @@ export default function Review() {
         />
       )}
 
-      <div className="review-bar">
+      {mode === 'flip' && <div className="review-bar">
         <select
           className="input review-select"
           value={tag}
@@ -285,13 +362,13 @@ export default function Review() {
         <button type="button" className="btn btn-sm btn-primary" onClick={refresh} disabled={loading}>
           {loading ? <><Spinner /> 翻找中</> : '换一批'}
         </button>
-      </div>
+      </div>}
 
-      {err && <div className="notice"><strong>没翻出来：</strong>{err}</div>}
+      {mode === 'flip' && err && <div className="notice"><strong>没翻出来：</strong>{err}</div>}
 
-      {loading && !data && <div className="empty" style={{ padding: 32 }}><Spinner dark /></div>}
+      {mode === 'flip' && loading && !data && <div className="empty" style={{ padding: 32 }}><Spinner dark /></div>}
 
-      {!loading && !err && daily.length === 0 && (
+      {mode === 'flip' && !loading && !err && daily.length === 0 && (
         <div className="empty">
           <h3>{tag ? '这个标签下还没有笔记' : '还没有可以回顾的笔记'}</h3>
           {tag
@@ -300,13 +377,13 @@ export default function Review() {
         </div>
       )}
 
-      {daily.length > 0 && (
+      {mode === 'flip' && daily.length > 0 && (
         <div className="review-list">
           {daily.map((n) => <ReviewCard key={n.id} note={n} onOpen={setActive} />)}
         </div>
       )}
 
-      {onThisDay.length > 0 && (
+      {mode === 'flip' && onThisDay.length > 0 && (
         <section className="onthis">
           <div className="onthis-head">
             <h2>往年今日</h2>

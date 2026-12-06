@@ -9,6 +9,7 @@ import {
   UL_MARKS, OL_MARKS, splitLine, nextMarkOf, applyListBlock, segmentsOf, htmlWithTags,
 } from '../textmarks.js';
 import { readDraft, writeDraft, clearDraft } from '../drafts.js';
+import WeeklyCard from '../components/WeeklyCard.jsx';
 import { appendSnapshot, listSnapshots } from '../draft-history.js';
 
 /* ---------------- 输入框 ---------------- */
@@ -1369,6 +1370,7 @@ export default function Stream() {
   const tag = params.get('tag') || '';
   const untagged = params.get('untagged') === '1';
   const [items, setItems] = useState([]);
+  const [week, setWeek] = useState(null);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [done, setDone] = useState(false);
@@ -1423,6 +1425,10 @@ export default function Stream() {
   }, [tag, untagged, cursor, done]);
 
   useEffect(() => {
+    api.homeWeek().then(setWeek).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     setItems([]); setCursor(null); setDone(false);
     setSelectMode(false); setSelected(new Set()); setBatchOpen(false);
     load(true);
@@ -1457,6 +1463,7 @@ export default function Stream() {
     setItems((l) => [note, ...l]);
     setSavedId(note.id);
     setTimeout(() => setSavedId(null), 1200);
+    api.homeWeek().then(setWeek).catch(() => {});
     refresh();
     api.tags().then((d) => setTagsFlat(d.flat)).catch(() => {});
   };
@@ -1534,6 +1541,8 @@ export default function Stream() {
       <div className="composer-dock">
         <Composer onCreated={onCreated} tagsFlat={tagsFlat} />
       </div>
+
+      {!tag && !untagged && <WeeklyCard data={week} />}
 
       {untagged && items.length > 0 && (
         <div className="batch-toolbar">

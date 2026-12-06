@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import db, { now, uid, modelName } from './db.js';
+import { rejectedClaims } from './hypotheses.js';
 import { OBSERVER_DIR, MAX_CHARS_PER_RUN, TOKEN_PER_CHAR } from './config.js';
 import { chatStream, ModelError } from './deepseek.js';
 import {
@@ -229,11 +230,17 @@ function groupAngles(history) {
 }
 
 export function buildIncrementalBlock(observerId, enabled = true) {
-  if (!enabled) return { text: '', meta: { round: 0, angles: 0, seen: 0 } };
+  // 用户点过「不像我」的判断：不管增量开没开，都不许再提同角度
+  const rejected = rejectedClaims(8);
+  const rejectText = rejected.length
+    ? `\n\n【用户明确说过「不像我」的判断（禁止再输出同角度）】\n${rejected.map((x) => `- ${x}`).join('\n')}`
+    : '';
+
+  if (!enabled) return { text: rejectText, meta: { round: 0, angles: 0, seen: 0 } };
 
   const history = loadHistory(observerId);
   const runs = db.prepare("SELECT COUNT(*) c FROM reports WHERE observer_id=? AND status LIKE 'done%'").get(observerId).c;
-  if (!history.length) return { text: '', meta: { round: runs + 1, angles: 0, seen: 0 } };
+  if (!history.length) return { text: rejectText, meta: { round: runs + 1, angles: 0, seen: 0 } };
 
   const clusters = groupAngles(history);
   const verbose = clusters.length <= 12;
@@ -268,7 +275,7 @@ export function buildIncrementalBlock(observerId, enabled = true) {
 5. 组数由证据决定，1-4 组都可以。`);
 
   return {
-    text: parts.join('\n'),
+    text: parts.join('\n') + rejectText,
     meta: { round: runs + 1, angles: clusters.length, seen: history.length },
   };
 }

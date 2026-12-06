@@ -1448,3 +1448,65 @@ button.chain-toggle:hover { color: var(--accent-2); background: #fff; }
   .hyp-note { flex-basis: 100%; }
   .hyp-row { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* ---------- 首页本周卡 ---------- */
+.wk {
+  margin: 14px auto 0; max-width: 760px; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+}
+.wk-head { display: flex; align-items: center; gap: 10px; }
+.wk-kicker { font-size: 11.5px; color: var(--ink-3); letter-spacing: 0.02em; }
+.wk-hide { margin-left: auto; border: 0; background: none; padding: 0; color: var(--ink-3); font-size: 11.5px; cursor: pointer; }
+.wk-hide:hover { color: var(--ink-2); }
+.wk-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 14px; color: var(--ink-2); }
+.wk-line b { color: var(--ink); font-weight: 600; }
+.wk-sep { color: var(--line); }
+.wk-muted { color: var(--ink-3); }
+.wk-due { color: var(--warn); }
+.wk-due b { color: var(--warn); }
+.wk-acts { display: flex; gap: 8px; margin-top: 12px; }
+.wk-strip {
+  display: block; width: 100%; max-width: 760px; margin: 10px auto 0; padding: 6px 10px;
+  border: 1px dashed var(--line); border-radius: 8px; background: transparent;
+  font-size: 12px; color: var(--ink-3); cursor: pointer;
+}
+.wk-strip:hover { color: var(--ink-2); border-color: var(--ink-3); }
+@media (max-width: 820px) {
+  .wk { margin: 10px 0 0; border-radius: 10px; padding: 12px; }
+  .wk-acts .btn { flex: 1; }
+}
+
+/* ---------- 报告首屏三段 ---------- */
+.brief { margin: 20px 0 8px; }
+.brief-card {
+  padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+}
+.brief-card.lead { border-color: #cfe6e0; background: #f7fcfb; }
+.brief-head { display: flex; align-items: center; gap: 10px; }
+.brief-num { font-size: 11.5px; color: var(--ink-3); letter-spacing: 0.02em; }
+.brief-conclusion { margin: 10px 0 12px; font-size: 17px; line-height: 1.7; color: var(--ink); }
+.brief-card.lead .brief-conclusion { font-size: 23px; line-height: 1.6; font-weight: 600; }
+.brief-actions { display: flex; gap: 8px; }
+.brief-rest { display: grid; gap: 10px; margin-top: 10px; }
+.brief-rest .brief-conclusion { font-size: 15.5px; margin: 6px 0 10px; }
+.brief-more { margin: 10px 0 0; font-size: 12.5px; color: var(--ink-3); }
+@media (max-width: 820px) {
+  .brief-card { padding: 14px; }
+  .brief-card.lead .brief-conclusion { font-size: 19px; }
+}
+
+/* 侧栏：有假设到期的小圆点 */
+.side-dot {
+  width: 6px; height: 6px; margin-left: 6px; border-radius: 50%;
+  background: var(--warn); display: inline-block;
+}
+
+/* ---------- 回顾三档 ---------- */
+.review-tabs { margin: 4px 0 16px; }
+.quick { display: grid; gap: 12px; }
+.quick-kicker { font-size: 12px; color: var(--ink-3); letter-spacing: 0.02em; }
+.quick-block { padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.quick-label { font-size: 11.5px; color: var(--ink-3); }
+.quick-statement { margin: 8px 0 12px; font-size: 18px; line-height: 1.7; }
+.quick-muted { margin: 8px 0 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.7; }
+.quick-acts { display: flex; gap: 8px; }

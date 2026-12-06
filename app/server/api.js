@@ -10,10 +10,10 @@ import db, {
 import { IMAGE_DIR, PRODUCT_NAME, TRASH_DAYS, APP_ROOT, PORT } from './config.js';
 import { normalizeUserBody, htmlToText, parseObservations } from './text.js';
 import { parsePackage, importPackage, rollbackBatch } from './flomo.js';
-import { listObservers, runObserver, translateNote, scopeOf } from './observers.js';
+import { listObservers, runObserver, translateNote, scopeOf, fetchNotes, resolveWindow } from './observers.js';
 import { latestDiagnosis, listDiagnoses, runDiagnosis } from './diagnosis.js';
-import { indexNote } from './signals.js';
-import { listHypotheses, recheckHypothesis, archiveHypothesis } from './hypotheses.js';
+import { indexNote, summarize } from './signals.js';
+import { listHypotheses, recheckHypothesis, archiveHypothesis, createFromObservation, addRejection } from './hypotheses.js';
 import { testConnection } from './deepseek.js';
 
 /* ---------- 小工具 ---------- */
@@ -352,6 +352,8 @@ function reportOut(row, withMarkdown = false) {
       evidence: JSON.parse(o.evidence || '[]'),
       counter: JSON.parse(o.counter || '[]'),
       savedNoteId: o.saved_note_id || null,
+      verdict: o.verdict || null,
+      verdictAt: o.verdict_at || null,
     }));
 
   // 「## 一个提问」段不在结构化观察里，从原始输出里单独取出来
@@ -591,6 +593,46 @@ function statsPayload() {
 
 /** 本周一页：本周写了多少 + 最近一份洞察里最好的 3 条结论、1 个反例、1 个提问。
  *  不重新跑模型，先把已有的洞察接进每天的回顾里。 */
+/** 首页「本周」卡：记录数、到期假设、没写的领域 */
+function homeWeek() {
+  const win = resolveWindow('week');
+  const notes = fetchNotes({ start: win.start, end: win.end });
+  const sig = summarize(notes);
+  const d = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const today = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  const dueRows = db.prepare(`SELECT id, title, check_due FROM hypotheses
+    WHERE status='open' AND check_due <= ? ORDER BY check_due ASC`).all(today);
+  return {
+    weekStart: win.start,
+    weekEnd: win.end,
+    notes: notes.length,
+    missingDomains: sig.missingDomains,
+    domains: sig.domains,
+    dueCount: dueRows.length,
+    due: dueRows[0] || null,
+  };
+}
+
+/** 报告里的「像我」：收进假设库，并标记这条观察已确认 */
+function adoptObservation(id) {
+  const o = db.prepare('SELECT * FROM observations WHERE id=?').get(id);
+  if (!o) throw new HttpError(404, '这条观察不存在');
+  const hid = createFromObservation({ title: o.title, conclusion: o.conclusion, counter_note: o.counter_note });
+  db.prepare("UPDATE observations SET verdict='confirmed', verdict_at=?, verdict_by='adopt' WHERE id=?").run(now(), id);
+  return { hypothesisId: hid, duplicate: !hid };
+}
+
+/** 「不像我」：记进黑名单，下次不再提同角度 */
+function rejectObservation(id, note) {
+  const o = db.prepare('SELECT * FROM observations WHERE id=?').get(id);
+  if (!o) throw new HttpError(404, '这条观察不存在');
+  db.prepare("UPDATE observations SET verdict='refuted', verdict_note=?, verdict_at=?, verdict_by='reject' WHERE id=?")
+    .run(String(note || ''), now(), id);
+  addRejection(o.conclusion || o.title, note);
+  return { ok: true };
+}
+
 function weeklyPayload() {
   const today = ymd();
   const d = new Date();
@@ -661,7 +703,7 @@ export async function handleApi(req, res, url) {
     const hasKey = !!apiKey();
     return json(res, {
       product: PRODUCT_NAME,
-      counts: c,
+      counts: { ...c, hypothesesDue: db.prepare(`SELECT COUNT(*) c FROM hypotheses WHERE status='open' AND check_due <= date('now','localtime')`).get().c },
       tagRoots: tagTree().length,
       hasKey,
       model: modelName(),
@@ -765,6 +807,14 @@ export async function handleApi(req, res, url) {
 
   /* --- 回顾：每日一组 + 往年今日 --- */
   if (p === '/review' && method === 'GET') return json(res, reviewPayload(q));
+  if (p === '/home/week' && method === 'GET') return json(res, homeWeek());
+  mm = m(/^\/observations\/([\w-]+)\/adopt$/);
+  if (mm && method === 'POST') return json(res, adoptObservation(mm[1]));
+  mm = m(/^\/observations\/([\w-]+)\/reject$/);
+  if (mm && method === 'POST') {
+    const body = await readJson(req);
+    return json(res, rejectObservation(mm[1], body.note));
+  }
   if (p === '/weekly' && method === 'GET') return json(res, weeklyPayload());
 
   /* --- 回收站 --- */

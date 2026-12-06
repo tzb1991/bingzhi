@@ -73,6 +73,25 @@ function InsightBlock({ o, index, cited, onOpenNote, onSave, onOpenSaved, saving
   );
 }
 
+function BriefCard({ o, lead, busy, onAdopt, onReject, onJump }) {
+  const done = o.verdict === 'confirmed' || o.verdict === 'refuted';
+  return (
+    <article className={`brief-card ${lead ? 'lead' : ''}`}>
+      <div className="brief-head">
+        <span className="brief-num">{lead ? '这次最值得看的一条' : '另外一条'}</span>
+        {o.verdict === 'confirmed' && <span className="chip chip-tag">已进假设库</span>}
+        {o.verdict === 'refuted' && <span className="chip chip-warn">已标记不像我</span>}
+      </div>
+      <p className="brief-conclusion">{o.conclusion || o.title}</p>
+      <div className="brief-actions">
+        <button type="button" className="btn btn-sm" disabled={busy || done} onClick={() => onAdopt(o)}>像我</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={busy || done} onClick={() => onReject(o)}>不像我</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onJump(o)}>看依据</button>
+      </div>
+    </article>
+  );
+}
+
 export default function Report() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -84,6 +103,7 @@ export default function Report() {
   const [title, setTitle] = useState('');
   const [savingId, setSavingId] = useState(null);
   const [questionBusy, setQuestionBusy] = useState(false);
+  const [busyObs, setBusyObs] = useState(null);
 
   const load = () => api.report(id).then((r) => { setRep(r); setTitle(r.title); }).catch((e) => setErr(e.message));
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
@@ -102,6 +122,29 @@ export default function Report() {
 
   const cited = {};
   for (const [k, v] of Object.entries(rep.citedNotes || {})) cited[Number(k)] = v;
+
+  const markObs = async (o, kind) => {
+    setBusyObs(o.id);
+    try {
+      if (kind === 'adopt') {
+        const r = await api.adoptObservation(o.id);
+        toast(r.duplicate ? '这条已经在假设库里了' : '已收进假设库，14 天后提醒你复检');
+      } else {
+        await api.rejectObservation(o.id, '');
+        toast('记下了，下次不再提这个角度');
+      }
+      setRep((prev) => ({
+        ...prev,
+        observations: prev.observations.map((x) => (
+          x.id === o.id ? { ...x, verdict: kind === 'adopt' ? 'confirmed' : 'refuted' } : x
+        )),
+      }));
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setBusyObs(null);
+    }
+  };
 
   const regenerate = () => {
     const q = new URLSearchParams({ window: rep.windowSpec });
@@ -251,6 +294,36 @@ export default function Report() {
           {extraWarnings.map((w, i) => <p key={`w${i}`}><InlineMd text={w} /></p>)}
           {rep.issues?.map((x, i) => <p key={`i${i}`}><InlineMd text={x} /></p>)}
         </details>
+      )}
+
+      {rep.observations.length > 0 && (
+        <section className="brief">
+          <BriefCard
+            o={rep.observations[0]}
+            lead
+            busy={busyObs === rep.observations[0].id}
+            onAdopt={(x) => markObs(x, 'adopt')}
+            onReject={(x) => markObs(x, 'reject')}
+            onJump={(x) => jump(x.id)}
+          />
+          {rep.observations.length > 1 && (
+            <div className="brief-rest">
+              {rep.observations.slice(1, 3).map((o) => (
+                <BriefCard
+                  key={o.id}
+                  o={o}
+                  busy={busyObs === o.id}
+                  onAdopt={(x) => markObs(x, 'adopt')}
+                  onReject={(x) => markObs(x, 'reject')}
+                  onJump={(x) => jump(x.id)}
+                />
+              ))}
+            </div>
+          )}
+          {rep.observations.length > 3 && (
+            <p className="brief-more">另外 {rep.observations.length - 3} 条在下面完整报告里。</p>
+          )}
+        </section>
       )}
 
       {rep.observations.length > 1 && (
