@@ -493,6 +493,7 @@ function NoteEditor({
   const insertTagMark = () => {
     const el = ref.current;
     if (!el) return;
+    setAaOpen(false);
     const s = el.selectionStart ?? text.length;
     const needSpace = s > 0 && !/\s/.test(text[s - 1]);
     insertAtCaret(`${needSpace ? ' ' : ''}#`);
@@ -710,7 +711,8 @@ function NoteEditor({
 
       <div className="composer-bar">
         <div className="composer-tools">
-          <button className="tool-btn" title="标签" aria-label="插入标签" onClick={insertTagMark}>#</button>
+          {/* 别让按钮抢走输入框焦点：一 blur，输入框 onBlur 的 160ms 兜底就会把刚弹出的标签下拉关掉 */}
+          <button className="tool-btn" title="标签" aria-label="插入标签" onMouseDown={(e) => e.preventDefault()} onClick={insertTagMark}>#</button>
           <button
             className={`tool-btn tool-at ${pickerOpen ? 'on' : ''}`}
             title="关联一篇笔记（也可直接打 @）"
@@ -731,7 +733,8 @@ function NoteEditor({
             title="字号"
             aria-label="字号"
             aria-expanded={aaOpen}
-            onClick={() => setAaOpen((v) => !v)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { setAaOpen((v) => !v); setPop(null); }}
           >
             Aa
           </button>
