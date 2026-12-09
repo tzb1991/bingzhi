@@ -46,6 +46,12 @@ const ICONS = {
 
 const iconOf = (cat) => ICONS[cat] || ICONS.觉察;
 
+/** 原生日期框默认只有点右边的小图标才弹日历；点输入框本身也弹。
+ *  没有 showPicker 的浏览器保持原样，不报错。 */
+const openDatePicker = (e) => {
+  try { e.currentTarget.showPicker?.(); } catch { /* 已经打开或不支持，保持原生行为 */ }
+};
+
 const readSaved = () => {
   try { return JSON.parse(localStorage.getItem(RANGE_KEY)) || {}; } catch { return {}; }
 };
@@ -227,9 +233,9 @@ export default function Observe() {
               <div className="scope-row">
                 <span className="scope-lab" />
                 <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                  <input className="input" type="date" style={{ width: 148 }} value={custom.a} onChange={(e) => setCustom({ ...custom, a: e.target.value })} />
+                  <input className="input" type="date" style={{ width: 148 }} value={custom.a} onClick={openDatePicker} onChange={(e) => setCustom({ ...custom, a: e.target.value })} />
                   <span className="muted">~</span>
-                  <input className="input" type="date" style={{ width: 148 }} value={custom.b} onChange={(e) => setCustom({ ...custom, b: e.target.value })} />
+                  <input className="input" type="date" style={{ width: 148 }} value={custom.b} onClick={openDatePicker} onChange={(e) => setCustom({ ...custom, b: e.target.value })} />
                 </span>
               </div>
             )}
