@@ -152,8 +152,8 @@ export default function Observe() {
     if (!selected || running) return;
     if (noKey) { toast('还没配 DeepSeek Key，去设置里填一个就能跑洞察', 'err'); return; }
     if (!scope || !windowSpec) { toast('还在数这个范围有多少条，稍等一下', 'err'); return; }
-    if (scope.noteCount < selected.minNotes) {
-      toast(`这个范围只有 ${scope.noteCount} 条，「${selected.name}」至少要 ${selected.minNotes} 条`, 'err');
+    if (!scope.noteCount) {
+      toast('这个范围里还没有笔记，换一个范围或先去记一条', 'err');
       setOpen(true);
       return;
     }
@@ -192,7 +192,6 @@ export default function Observe() {
   };
 
   const n = scope ? scope.noteCount : null;
-  const tooFew = selected && n != null && n < selected.minNotes;
 
   return (
     <div className="page page-wide">
@@ -285,13 +284,12 @@ export default function Observe() {
         {observers.map((o) => {
           const busy = running?.id === o.id;
           const on = selectedId === o.id;
-          const short = n != null && n < o.minNotes;
           return (
             <button
               key={o.id}
               type="button"
               aria-pressed={on}
-              className={`obs-card ${on ? 'selected' : ''} ${busy ? 'busy' : ''} ${running && !busy ? 'dim' : ''} ${noKey ? 'dim' : ''} ${short ? 'short' : ''}`}
+              className={`obs-card ${on ? 'selected' : ''} ${busy ? 'busy' : ''} ${running && !busy ? 'dim' : ''} ${noKey ? 'dim' : ''}`}
               onClick={() => setSelectedId(o.id)}
               disabled={!!running || noKey}
             >
@@ -305,7 +303,6 @@ export default function Observe() {
                 <span className="obs-name">{o.name}</span>
                 <span className="obs-line">{o.oneLiner}</span>
                 <span className="obs-foot">
-                  {short ? `这个范围不足 ${o.minNotes} 条` : `${o.minNotes} 条起`}
                   <em>{on ? '已选' : '选它'}</em>
                 </span>
               </span>
@@ -321,7 +318,7 @@ export default function Observe() {
           type="button"
           className="btn btn-primary obs-run-btn"
           onClick={start}
-          disabled={!selected || !!running || noKey || !scope}
+          disabled={!selected || !!running || noKey || !scope || n === 0}
         >
           {running ? <><Spinner dark /> 正在分析…</> : '开始分析'}
         </button>
@@ -329,7 +326,7 @@ export default function Observe() {
           {selected
             ? `${selected.name} · ${focusText} · ${n == null ? '—' : `${n} 条笔记`}`
             : '先选一个视角'}
-          {tooFew ? ' · 这个范围太短，换大一点再试' : ''}
+          {n === 0 ? ' · 这个范围里还没有笔记' : ''}
         </span>
       </div>
 

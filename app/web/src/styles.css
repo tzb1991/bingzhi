@@ -733,7 +733,6 @@ button.chain-toggle:hover { color: var(--accent-2); background: #fff; }
 .obs-ico svg { width: 24px; height: 24px; }
 .obs-card:hover:not(:disabled) .obs-ico { border-color: var(--accent-2); color: var(--accent-2); }
 .obs-card.selected .obs-ico { border-color: var(--accent-2); color: var(--accent-2); }
-.obs-card.short .obs-ico { border-color: #9fb0be; color: #9fb0be; }
 .obs-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
 .obs-cat { font-size: 10.5px; color: var(--accent-2); letter-spacing: 0.1em; }
 .obs-name { font-size: 16.5px; font-weight: 650; }
@@ -741,7 +740,7 @@ button.chain-toggle:hover { color: var(--accent-2); background: #fff; }
   font-size: 13px; line-height: 1.7; color: var(--ink-3);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.obs-foot { margin-top: auto; padding-top: 10px; font-size: 11.5px; color: var(--ink-3); display: flex; gap: 8px; justify-content: space-between; }
+.obs-foot { margin-top: auto; padding-top: 10px; font-size: 11.5px; color: var(--ink-3); display: flex; gap: 8px; justify-content: flex-end; }
 .obs-foot em { font-style: normal; color: var(--accent-2); }
 .obs-busy { align-self: center; color: var(--accent-2); }
 

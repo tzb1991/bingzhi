@@ -2,19 +2,19 @@
   "version": 1,
   "note": "观察器注册表。enabled=true 且存在同名 json（含 systemPrompt）才会出现在界面上。新增观察器 = 加一份配置 + 在这里登记，不改代码。",
   "observers": [
-    { "id": "decision-dilemma", "category": "决策", "name": "纠结清单", "oneLiner": "你正在权衡什么，倾向哪边，还缺哪条信息才能定", "enabled": true, "minNotes": 5, "dataHint": "需要含选择类表述的笔记（但是 / 纠结 / 该不该）" },
-    { "id": "emotion-triggers", "category": "觉察", "name": "情绪触发源", "oneLiner": "什么在反复触发你，你又是怎么反应的", "enabled": true, "minNotes": 8, "dataHint": "需要含情绪词的笔记" },
+    { "id": "decision-dilemma", "category": "决策", "name": "纠结清单", "oneLiner": "你正在权衡什么，倾向哪边，还缺哪条信息才能定", "enabled": true, "dataHint": "需要含选择类表述的笔记（但是 / 纠结 / 该不该）" },
+    { "id": "emotion-triggers", "category": "觉察", "name": "情绪触发源", "oneLiner": "什么在反复触发你，你又是怎么反应的", "enabled": true, "dataHint": "需要含情绪词的笔记" },
 
-    { "id": "decision-gap", "category": "决策", "name": "决策依据缺口", "oneLiner": "哪些决定被一个还没到位的条件卡住", "enabled": false, "minNotes": 5 },
-    { "id": "decision-review", "category": "决策", "name": "决策回看", "oneLiner": "当时怎么想，现在怎么想，变了没有", "enabled": false, "minNotes": 8 },
-    { "id": "counterintuitive", "category": "灵感", "name": "反直觉洞见", "oneLiner": "哪句话前后矛盾、哪句话反常识", "enabled": false, "minNotes": 20 },
-    { "id": "transferable-model", "category": "灵感", "name": "可迁移模型", "oneLiner": "你在多个场景反复用的思考模型", "enabled": false, "minNotes": 20 },
-    { "id": "reusable-material", "category": "灵感", "name": "可复用素材", "oneLiner": "能直接拿来讲、写、汇报的素材", "enabled": false, "minNotes": 15 },
-    { "id": "five-wealth", "category": "觉察", "name": "五种财富盘点", "oneLiner": "时间、社交、心理、身体、财务，哪一维被长期忽略", "enabled": false, "minNotes": 20 },
-    { "id": "energy-ledger", "category": "觉察", "name": "能量账本", "oneLiner": "什么在消耗你，什么在补给给你", "enabled": false, "minNotes": 12 },
-    { "id": "personality-lean", "category": "觉察", "name": "性格倾向", "oneLiner": "行为里的偏好线索（明确标注这是推测）", "enabled": false, "minNotes": 30 },
-    { "id": "weekly-review", "category": "回顾", "name": "每周复盘", "oneLiner": "主题聚类、关键推进、停滞与反复", "enabled": false, "minNotes": 5 },
-    { "id": "resource-mining", "category": "回顾", "name": "资源挖掘", "oneLiner": "你说过要用但没用起来的东西", "enabled": false, "minNotes": 20 },
-    { "id": "action-loop", "category": "回顾", "name": "行动闭环", "oneLiner": "说了要做的，哪些闭环了、哪些悬着", "enabled": false, "minNotes": 10 }
+    { "id": "decision-gap", "category": "决策", "name": "决策依据缺口", "oneLiner": "哪些决定被一个还没到位的条件卡住", "enabled": false },
+    { "id": "decision-review", "category": "决策", "name": "决策回看", "oneLiner": "当时怎么想，现在怎么想，变了没有", "enabled": false },
+    { "id": "counterintuitive", "category": "灵感", "name": "反直觉洞见", "oneLiner": "哪句话前后矛盾、哪句话反常识", "enabled": false },
+    { "id": "transferable-model", "category": "灵感", "name": "可迁移模型", "oneLiner": "你在多个场景反复用的思考模型", "enabled": false },
+    { "id": "reusable-material", "category": "灵感", "name": "可复用素材", "oneLiner": "能直接拿来讲、写、汇报的素材", "enabled": false },
+    { "id": "five-wealth", "category": "觉察", "name": "五种财富盘点", "oneLiner": "时间、社交、心理、身体、财务，哪一维被长期忽略", "enabled": false },
+    { "id": "energy-ledger", "category": "觉察", "name": "能量账本", "oneLiner": "什么在消耗你，什么在补给给你", "enabled": false },
+    { "id": "personality-lean", "category": "觉察", "name": "性格倾向", "oneLiner": "行为里的偏好线索（明确标注这是推测）", "enabled": false },
+    { "id": "weekly-review", "category": "回顾", "name": "每周复盘", "oneLiner": "主题聚类、关键推进、停滞与反复", "enabled": false },
+    { "id": "resource-mining", "category": "回顾", "name": "资源挖掘", "oneLiner": "你说过要用但没用起来的东西", "enabled": false },
+    { "id": "action-loop", "category": "回顾", "name": "行动闭环", "oneLiner": "说了要做的，哪些闭环了、哪些悬着", "enabled": false }
   ]
 }

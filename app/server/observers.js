@@ -181,7 +181,7 @@ export function estimate({ observerId, windowSpec, tags = [], untagged = false }
   ).get(observerId, win.spec, focus.join(','))?.c || 0;
 
   return {
-    observer: { id: obs.id, name: obs.name, category: obs.category, oneLiner: obs.oneLiner, minNotes: obs.minNotes },
+    observer: { id: obs.id, name: obs.name, category: obs.category, oneLiner: obs.oneLiner },
     window: win,
     focusTags: focus,
     untagged,
@@ -190,8 +190,6 @@ export function estimate({ observerId, windowSpec, tags = [], untagged = false }
     estTokens,
     actualStart,
     actualEnd,
-    minNotes: obs.minNotes,
-    belowMin: notes.length < obs.minNotes,
     overLimit: chars > (obs.maxChars || MAX_CHARS_PER_RUN),
     sameRuns,
     warnings,
@@ -277,9 +275,10 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
   const focus = untagged ? [] : tags;
   const notes = fetchNotes({ start: win.start, end: win.end, tags: focus, untagged });
 
-  if (notes.length < obs.minNotes) {
-    const e = new ModelError(`这个范围只有 ${notes.length} 条笔记，低于「${obs.name}」需要的 ${obs.minNotes} 条，看不出模式。换大一点的范围试试。`, 'too_few');
-    onEvent({ type: 'error', code: 'too_few', message: e.message });
+  // 只要范围里还有笔记就能跑：样本够不够，交给模型在正文里自己说
+  if (!notes.length) {
+    const e = new ModelError('这个范围里没有笔记。换一个范围，或先去记一条。', 'no_notes');
+    onEvent({ type: 'error', code: 'no_notes', message: e.message });
     return null;
   }
 
