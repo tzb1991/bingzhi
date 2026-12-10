@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, streamObserver } from '../api.js';
+import { api } from '../api.js';
+import {
+  attachInsightRun, insightPhaseText, markInsightRunSeen, startInsightRun, useInsightRun,
+} from '../insight-runs.js';
 import { useToast, Spinner } from '../ui.jsx';
 import { useApp } from '../App.jsx';
 import InsightResult from '../components/InsightResult.jsx';
@@ -56,6 +59,13 @@ const readSaved = () => {
   try { return JSON.parse(localStorage.getItem(RANGE_KEY)) || {}; } catch { return {}; }
 };
 
+/** 本机时间，交给 InsightResult 截前 16 个字；toISOString 会差 8 小时 */
+const stampOf = (ms) => {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
 /** AI 洞察：这里只有三件事——选视角、选范围、点分析。结果就是下面那段话。 */
 export default function Observe() {
   const toast = useToast();
@@ -82,23 +92,35 @@ export default function Observe() {
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState(null);
   const [selectedId, setSelectedId] = useState('');
-  const [running, setRunning] = useState(null);
-  const [buf, setBuf] = useState('');
-  const [runWindow, setRunWindow] = useState('');
-  const [result, setResult] = useState(null);
-  const [err, setErr] = useState(null);
-  const [phase, setPhase] = useState('');
   const popRef = useRef(null);
   const resultRef = useRef(null);
-  const closerRef = useRef(null);
+
+  // 生成状态放在模块里：本页只是订阅者，切菜单离开不会关掉流
+  const run = useInsightRun();
+  const live = run?.status === 'running';
+  const failed = !!run && (run.status === 'error' || run.status === 'failed');
+  const resultText = run ? (live ? run.buffer : (run.text || run.buffer)) : '';
+  const showResult = !!run && !failed && (live || !!resultText);
 
   useEffect(() => {
     Promise.all([api.observers(), api.tags()]).then(([o, t]) => {
       setObservers(o.items);
       setFlatTags(t.flat);
     });
-    return () => closerRef.current?.();
   }, []);
+
+  // 刷新页面或从别的菜单回来：接上还在跑的那一次（没有就是普通空页）
+  useEffect(() => { attachInsightRun(); }, []);
+
+  // 接回来的那次也把视角卡片选上，界面和正在跑的是同一个视角
+  useEffect(() => {
+    if (run?.observer?.id) setSelectedId(run.observer.id);
+  }, [run?.observer?.id]);
+
+  // 人已经看到结果了，侧栏不用再提示「写好了」
+  useEffect(() => {
+    if (run && run.status !== 'running') markInsightRunSeen();
+  }, [run?.status]);
 
   const windowSpec = win === 'custom'
     ? (custom.a && custom.b ? `custom:${custom.a}:${custom.b}` : '')
@@ -133,12 +155,12 @@ export default function Observe() {
   }, [open]);
 
   useEffect(() => {
-    if (running || result) {
+    if (showResult) {
       const t = setTimeout(() => resultRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
       return () => clearTimeout(t);
     }
     return undefined;
-  }, [running, result]);
+  }, [showResult]);
 
   const focusText = useMemo(() => {
     if (untagged) return '未分类的笔记';
@@ -150,7 +172,7 @@ export default function Observe() {
   const selected = observers.find((o) => o.id === selectedId) || null;
 
   const start = () => {
-    if (!selected || running) return;
+    if (!selected || live) return;
     if (noKey) { toast('还没配 DeepSeek Key，去设置里填一个就能跑洞察', 'err'); return; }
     if (!scope || !windowSpec) { toast('还在数这个范围有多少条，稍等一下', 'err'); return; }
     if (!scope.noteCount) {
@@ -158,41 +180,9 @@ export default function Observe() {
       setOpen(true);
       return;
     }
-
-    setRunning(selected);
-    setBuf('');
-    setRunWindow('');
-    setResult(null);
-    setErr(null);
-    setPhase('');
-
-    let label = '';
-    closerRef.current = streamObserver(selected.id, { window: windowSpec, tags, untagged }, {
-      meta: (m) => { label = m.window?.label || ''; setRunWindow(label); },
-      progress: (m) => {
-        if (m.phase === 'prescan') setPhase(`正在数一遍触发源（${m.batch}/${m.total}）`);
-        else if (m.phase === 'batch') setPhase(`正在读第 ${m.batch}/${m.total} 批`);
-        else setPhase('');
-      },
-      delta: (m) => setBuf((b) => b + m.text),
-      done: (m) => {
-        closerRef.current = null;
-        setRunning(null);
-        setPhase('');
-        setResult({
-          text: m.text || '',
-          observerName: selected.name,
-          windowLabel: label,
-          at: new Date().toISOString(),
-        });
-      },
-      error: (m) => {
-        closerRef.current = null;
-        setRunning(null);
-        setPhase('');
-        setErr(m.message || '这次没跑成');
-      },
-    });
+    if (!startInsightRun({ observer: selected, windowSpec, tags, untagged })) {
+      toast('上一份洞察还在生成，等它写完再来', 'err');
+    }
   };
 
   const toggleTag = (path) => {
@@ -223,7 +213,7 @@ export default function Observe() {
           <span className="scope-trigger-caret" aria-hidden="true">{open ? '收起' : '修改'}</span>
         </button>
 
-        {running && <span className="obs-running"><Spinner dark /> {phase || '正在读这些笔记'}</span>}
+        {live && <span className="obs-running"><Spinner dark /> {insightPhaseText(run.phase) || '正在读这些笔记'}</span>}
 
         {open && (
           <div className="scope-pop" ref={popRef}>
@@ -291,16 +281,16 @@ export default function Observe() {
 
       <div className="obs-grid">
         {observers.map((o) => {
-          const busy = running?.id === o.id;
+          const busy = live && run.observer?.id === o.id;
           const on = selectedId === o.id;
           return (
             <button
               key={o.id}
               type="button"
               aria-pressed={on}
-              className={`obs-card ${on ? 'selected' : ''} ${busy ? 'busy' : ''} ${running && !busy ? 'dim' : ''} ${noKey ? 'dim' : ''}`}
+              className={`obs-card ${on ? 'selected' : ''} ${busy ? 'busy' : ''} ${live && !busy ? 'dim' : ''} ${noKey ? 'dim' : ''}`}
               onClick={() => setSelectedId(o.id)}
-              disabled={!!running || noKey}
+              disabled={live || noKey}
             >
               <span className="obs-ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -327,9 +317,9 @@ export default function Observe() {
           type="button"
           className="btn btn-primary obs-run-btn"
           onClick={start}
-          disabled={!selected || !!running || noKey || !scope || n === 0}
+          disabled={!selected || live || noKey || !scope || n === 0}
         >
-          {running ? <><Spinner dark /> 正在分析…</> : '开始分析'}
+          {live ? <><Spinner dark /> 正在分析…</> : '开始分析'}
         </button>
         <span className="small muted">
           {selected
@@ -339,18 +329,28 @@ export default function Observe() {
         </span>
       </div>
 
-      {err && <div className="notice" style={{ marginTop: 16 }}><strong>没跑成：</strong>{err}</div>}
+      {failed && (
+        <div className="notice" style={{ marginTop: 16 }}>
+          <strong>没跑成：</strong>{run.error || '这次没跑成'}
+        </div>
+      )}
 
-      {(running || result) && (
+      {showResult && (
         <section className="obs-result" ref={resultRef}>
           <InsightResult
-            text={running ? buf : result.text}
-            observer={running ? running.name : result.observerName}
-            windowLabel={running ? runWindow : result.windowLabel}
-            createdAt={running ? '' : result.at}
-            streaming={!!running}
+            text={resultText}
+            observer={run.observer?.name || ''}
+            windowLabel={run.windowLabel}
+            createdAt={live ? '' : (run.finishedAt ? stampOf(run.finishedAt) : '')}
+            streaming={live}
           />
-          {!running && result && <p className="obs-result-note">已存入历史洞察</p>}
+          {live && <p className="obs-result-note">可以先去别的页面，生成会继续；写完自动存进历史洞察。</p>}
+          {!live && run.status === 'partial' && (
+            <p className="obs-result-note">
+              {run.error ? `有一批没写完：${run.error} · ` : ''}已存入历史洞察
+            </p>
+          )}
+          {!live && run.status === 'done' && <p className="obs-result-note">已存入历史洞察</p>}
         </section>
       )}
     </div>

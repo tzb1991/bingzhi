@@ -62,6 +62,7 @@ export const api = {
 
   observers: () => req('/observers'),
   scope: (body) => req('/observe/scope', { method: 'POST', body }),
+  activeRuns: () => req('/observe/runs'),
 
   homeWeek: () => req('/home/week'),
 
@@ -78,16 +79,38 @@ export const api = {
 /** 观察器流式生成：EventSource，返回 close() */
 export function streamObserver(observerId, { window, tags = [], untagged, incremental }, handlers) {
   const q = qs({ window, tags, untagged: untagged ? '1' : '', incremental: incremental === false ? '0' : '' });
-  const es = new EventSource(`${base}/observers/${observerId}/run?${q}`);
+  return openStream(`${base}/observers/${observerId}/run?${q}`, handlers);
+}
+
+/** 接上已经在跑的那一次：先收 snapshot（含已写出的正文），再接着收增量 */
+export function streamRun(runId, handlers) {
+  return openStream(`${base}/observe/runs/${encodeURIComponent(runId)}/stream`, handlers);
+}
+
+/**
+ * 统一的 SSE 读法。断线只回调 streamError，由调用方决定重连还是收尾；
+ * 服务端发完 done/error（或接上时已经是终态）才关闭，避免 EventSource
+ * 自动重连把「开始生成」的接口又打一遍。
+ */
+function openStream(url, handlers) {
+  const es = new EventSource(url);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    es.close();
+  };
   es.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
     handlers[msg.type]?.(msg);
-    if (msg.type === 'done' || msg.type === 'error') es.close();
+    if (msg.type === 'done' || msg.type === 'error'
+      || (msg.type === 'snapshot' && msg.status !== 'running')) close();
   };
   es.onerror = () => {
-    handlers.error?.({ message: '连接中断（服务是否还在运行？）' });
-    es.close();
+    if (closed) return;
+    close();
+    handlers.streamError?.();
   };
-  return () => es.close();
+  return close;
 }

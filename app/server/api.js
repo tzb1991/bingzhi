@@ -10,7 +10,8 @@ import db, {
 import { IMAGE_DIR, PRODUCT_NAME, TRASH_DAYS, APP_ROOT, PORT } from './config.js';
 import { normalizeUserBody } from './text.js';
 import { parsePackage, importPackage, rollbackBatch } from './flomo.js';
-import { listObservers, runObserver, translateNote, scopeOf, fetchNotes, resolveWindow } from './observers.js';
+import { listObservers, translateNote, scopeOf, fetchNotes, resolveWindow } from './observers.js';
+import { startObserverRun, streamRun, listRuns, getRun } from './runs.js';
 import { indexNote, summarize } from './signals.js';
 import { testConnection } from './deepseek.js';
 
@@ -793,27 +794,29 @@ export async function handleApi(req, res, url) {
 
   mm = m(/^\/observers\/([\w-]+)\/run$/);
   if (mm && method === 'GET') {
-    // SSE：边生成边推
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
+    // SSE：边生成边推。生成任务存在进程里（runs.js），这条连接只是其中一个看客：
+    // 切菜单/刷新断开它，生成照跑；回来用下面的 /observe/runs/:id/stream 接上。
+    const run = startObserverRun({
+      observerId: mm[1],
+      windowSpec: q.window || undefined,
+      tags: (q.tags || '').split(',').filter(Boolean),
+      untagged: q.untagged === '1',
+      incremental: q.incremental !== '0',
     });
-    const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
-    try {
-      await runObserver({
-        observerId: mm[1],
-        windowSpec: q.window || undefined,
-        tags: (q.tags || '').split(',').filter(Boolean),
-        untagged: q.untagged === '1',
-        incremental: q.incremental !== '0',
-        onEvent: send,
-      });
-    } catch (e) {
-      send({ type: 'error', message: e.message || String(e), code: e.kind || 'unknown' });
-    }
-    res.end();
+    streamRun(run, res);
+    return true;
+  }
+
+  // 页面重新进来时先问：有没有还在跑的洞察？观察台据此把进度和已写出的正文接回来
+  if (p === '/observe/runs' && method === 'GET') {
+    return json(res, { items: listRuns() });
+  }
+
+  mm = m(/^\/observe\/runs\/([\w-]+)\/stream$/);
+  if (mm && method === 'GET') {
+    const run = getRun(mm[1]);
+    if (!run) throw new HttpError(404, '这次生成已经结束，或服务重启过');
+    streamRun(run, res);
     return true;
   }
 

@@ -1,7 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Routes, Route, NavLink, useLocation, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import { api } from './api.js';
-import { ToastHost } from './ui.jsx';
+import { attachInsightRun, insightPhaseText, useInsightRunStatus } from './insight-runs.js';
+import { Spinner, ToastHost } from './ui.jsx';
 import Stream from './pages/Stream.jsx';
 import Search from './pages/Search.jsx';
 import Review from './pages/Review.jsx';
@@ -69,6 +70,11 @@ function Sidebar({ open, onClose }) {
   const scrollRef = useRef(null);
   const innerRef = useRef(null);
   const [edges, setEdges] = useState({ top: false, bottom: false });
+  // 生成状态只看粗粒度变化：正文每个字都进来，侧栏没必要跟着重渲染
+  const insight = useInsightRunStatus();
+  const insightLive = insight?.status === 'running';
+  const insightFresh = !!insight && !insightLive && !insight.seen
+    && (insight.status === 'done' || insight.status === 'partial');
 
   useEffect(() => {
     api.tags().then((d) => setTree(d.tree)).catch(() => {});
@@ -155,6 +161,12 @@ function Sidebar({ open, onClose }) {
             <div className="side-label">洞察</div>
             <NavLink to="/observe" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
               <span>AI 洞察</span>
+              {insightLive && (
+                <span className="side-live" title={insightPhaseText(insight.phase) || '正在生成'}>
+                  <Spinner /> 生成中
+                </span>
+              )}
+              {insightFresh && <span className="side-live side-live-done" title="刚写好，点开看">写好了</span>}
             </NavLink>
             <NavLink to="/reports" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
               <span>历史洞察</span>
@@ -256,6 +268,12 @@ export default function App() {
     tick();
     return () => { alive = false; };
   }, []);
+
+  // 刷新页面后如果还有洞察在生成，先把流接回来：侧栏能显示进度，
+  // 之后点进观察台也是同一份，不用重新跑。
+  useEffect(() => {
+    if (boot) attachInsightRun();
+  }, [boot]);
 
   return (
     <ToastHost>

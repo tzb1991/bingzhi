@@ -105,6 +105,14 @@ input, textarea, select { font: inherit; color: inherit; }
 .side-item .cnt { margin-left: auto; font-size: 12px; color: #6f8899; font-variant-numeric: tabular-nums; }
 .side-item.active .cnt { color: #7fe3d2; }
 
+/* 洞察在后台跑：侧栏给一眼能看见的状态，不用守在观察台 */
+.side-live {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; color: #7fe3d2; white-space: nowrap;
+}
+.side-live .spin { width: 10px; height: 10px; border-width: 1.5px; }
+.side-live-done { color: #7fe3d2; opacity: 0.85; }
+
 .side-label {
   display: flex; align-items: center; gap: 6px;
   padding: clamp(6px, 1.5vh, 16px) 20px clamp(3px, 0.7vh, 6px);
