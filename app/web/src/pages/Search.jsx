@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { fmtDateTime, Spinner, useToast } from '../ui.jsx';
+import { fmtDateTime, Spinner, useToast, PageHero } from '../ui.jsx';
 import { rangeStart } from '../dates.js';
 import { NoteModal } from './Stream.jsx';
 
@@ -59,9 +59,9 @@ function SearchHit({ note, term, onOpen }) {
       className="search-hit"
       role="button"
       tabIndex={0}
-      onClick={() => onOpen(note.id)}
+      onClick={() => onOpen(note)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(note.id); }
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(note); }
       }}
     >
       <div className="search-hit-head">
@@ -168,12 +168,14 @@ export default function Search() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <h1 className="page-title">搜索</h1>
-        <span className="page-desc">
-          {hasFilter ? (loading ? '查找中…' : `${total} 条结果`) : '在正文和标签里找'}
-        </span>
-      </div>
+      <PageHero
+        kicker="SEARCH · 找一句话"
+        title="搜索"
+        desc={hasFilter
+          ? (loading ? '正在翻……' : `在正文和标签里找到 ${total} 条`)
+          : '正文和标签一起搜。想不起来原话，就搜个更短的词。'}
+        doodle="arrow"
+      />
 
       <div className="search-bar">
         <span className="search-ico"><SearchIcon /></span>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import InsightResult from '../components/InsightResult.jsx';
+import { PageHero } from '../ui.jsx';
 
 const STATUS_LABEL = {
   partial: '未完成', failed: '失败', bad_format: '格式异常', running: '生成中',
@@ -19,11 +20,13 @@ export default function Reports() {
 
   return (
     <div className="page page-wide">
-      <div className="page-head">
-        <div className="page-title">历史洞察</div>
-        <div className="page-desc">{items.length ? `${items.length} 份` : ''}</div>
-        <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => nav('/observe')}>新洞察</button>
-      </div>
+      <PageHero
+        kicker="ARCHIVE · 写过的判断"
+        title="历史洞察"
+        desc={items.length ? `${items.length} 份判断，倒着摊在这里。` : '这里会收着 AI 读完你的笔记之后写下的判断。'}
+        actions={<button className="btn btn-primary" onClick={() => nav('/observe')}>新洞察</button>}
+        doodle="star"
+      />
 
       {items.length === 0 && (
         <div className="empty">

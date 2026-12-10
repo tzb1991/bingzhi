@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
-import { useToast, Spinner } from '../ui.jsx';
+import { useToast, Spinner, PageHero } from '../ui.jsx';
 import { useApp } from '../App.jsx';
 
 export default function ImportPage() {
@@ -47,11 +47,14 @@ export default function ImportPage() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div className="page-title">导入 flomo 导出包</div>
-        <div className="page-desc">解析在本地完成，一条都不会上传</div>
-      </div>
+      <PageHero
+        kicker="IMPORT · 搬家"
+        title="把旧笔记搬进来"
+        desc="flomo 导出包在本地解析，一条都不会上传。重复导入也安全，已经有的会跳过。"
+        doodle="arrow"
+      />
 
+      <div className="section-label"><b>01</b><span>找到导出包</span></div>
       <div className="card" style={{ marginBottom: 16 }}>
         <label className="form-label">导出包目录（解压后的文件夹，里面有 .html 和 file/）</label>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -80,10 +83,22 @@ export default function ImportPage() {
 
       {busy && !scan && <div className="card"><Spinner dark /> 正在解析…</div>}
 
+      {!scan && !busy && (
+        <>
+          <div className="section-label" style={{ marginTop: 22 }}><b>02</b><span>解析预览</span></div>
+          <div className="card" style={{ marginBottom: 14 }}>
+            <div className="small muted" style={{ lineHeight: 1.8 }}>
+              填好目录后点「解析预览」，这里会先列清楚：解析出多少条、多少标签、哪些已存在会跳过、图片有多少张。确认无误再导入。
+            </div>
+          </div>
+        </>
+      )}
+
       {scan && (
         <>
+          <div className="section-label" style={{ marginTop: 22 }}><b>02</b><span>先看一眼要搬什么</span></div>
           <div className="card" style={{ marginBottom: 14 }}>
-            <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', marginBottom: 12 }}>
+            <div className="import-stat">
               <Stat n={scan.stats.parsed} label="解析成功" />
               <Stat n={scan.stats.failed} label="解析失败" tone={scan.stats.failed ? 'warn' : ''} />
               <Stat n={scan.alreadyExists} label="已存在（将跳过）" />
@@ -139,8 +154,8 @@ export default function ImportPage() {
         </div>
       )}
 
-      <div style={{ marginTop: 30 }}>
-        <div className="page-desc" style={{ marginBottom: 10 }}>导入批次</div>
+      <div style={{ marginTop: 34 }}>
+        <div className="section-label"><b>03</b><span>导入批次 · 可以整批撤回</span></div>
         {batches.length === 0 && <div className="small muted">还没有导入记录</div>}
         {batches.map((b) => (
           <div key={b.id} className="card" style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 10 }}>

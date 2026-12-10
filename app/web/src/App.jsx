@@ -29,7 +29,7 @@ function TagNode({ node, level, current, onPick }) {
     <>
       <div
         className={`tag-row ${active ? 'active' : ''}`}
-        style={{ paddingLeft: 20 + level * 13 }}
+        style={{ paddingLeft: 10 + level * 12 }}
         onClick={() => onPick(node.path)}
       >
         {kids.length > 0 ? (
@@ -137,7 +137,7 @@ function Sidebar({ open, onClose }) {
             {/* 用函数式 className：NavLink 默认会给匹配的链接补一个 active 类，
                 而它只按路径匹配，「未分类」的路径也是 /，会在「全部笔记」时被一起点亮 */}
             <NavLink to="/?untagged=1" className={() => `side-item ${untagged ? 'active' : ''}`}>
-              <span style={{ color: '#8ea6bb' }}>未分类</span>
+              <span>未分类</span>
               <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
             </NavLink>
 
@@ -148,7 +148,7 @@ function Sidebar({ open, onClose }) {
             {tree.map((n) => (
               <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
             ))}
-            {!tree.length && <div className="tag-row" style={{ color: '#5d7688', cursor: 'default' }}>还没有标签</div>}
+            {!tree.length && <div className="tag-row" style={{ color: 'var(--ink-3)', cursor: 'default' }}>还没有标签</div>}
 
             <div className="side-label">回看</div>
             <NavLink to="/review" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
@@ -188,6 +188,11 @@ function Sidebar({ open, onClose }) {
         </div>
         <div className={`side-fade side-fade-top ${edges.top ? 'on' : ''}`} />
         <div className={`side-fade side-fade-bottom ${edges.bottom ? 'on' : ''}`} />
+      </div>
+
+      <div className="side-foot">
+        记下来，才算发生过。<br />
+        <b>{boot?.counts?.notes ?? 0}</b> 条正在桌上。
       </div>
     </nav>
   );

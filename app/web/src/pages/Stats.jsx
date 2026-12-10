@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
-import { Spinner } from '../ui.jsx';
+import { Spinner, PageHero } from '../ui.jsx';
 import { addDays, monthLabel, parseYmd, todayStr, ymd } from '../dates.js';
 
 const levelOf = (c) => (c === 0 ? 0 : c === 1 ? 1 : c <= 3 ? 2 : c <= 6 ? 3 : 4);
@@ -70,7 +70,7 @@ export default function Stats() {
   if (!counts.notes) {
     return (
       <div className="page">
-        <div className="page-head"><h1 className="page-title">统计</h1></div>
+        <PageHero kicker="NUMBERS" title="写过的日子" desc="先记几条，这里才有东西可数。" doodle="asterisk" />
         <div className="empty">
           <h3>还没有可以统计的笔记</h3>
           <button type="button" className="ghost-link" onClick={() => nav('/')}>去记一条</button>
@@ -81,12 +81,12 @@ export default function Stats() {
 
   return (
     <div className="page page-wide">
-      <div className="page-head">
-        <h1 className="page-title">统计</h1>
-        <span className="page-desc">
-          {data.firstDay} ~ {data.lastDay}
-        </span>
-      </div>
+      <PageHero
+        kicker="NUMBERS · 这一年"
+        title="写过的日子"
+        desc={`${data.firstDay} ~ ${data.lastDay}，一天一天堆出来的。`}
+        doodle="asterisk"
+      />
 
       <div className="stat-hero">
         <div className="stat-cell">
@@ -164,6 +164,7 @@ export default function Stats() {
             </div>
           ))}
         </div>
+        <div className="heat-hint small muted">左右滑动看 12 个月</div>
       </section>
 
       <section className="stat-card">

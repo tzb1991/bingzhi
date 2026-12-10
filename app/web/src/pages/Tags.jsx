@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
-import { Modal, Spinner, useToast } from '../ui.jsx';
+import { Modal, Spinner, useToast, PageHero } from '../ui.jsx';
 import { useApp } from '../App.jsx';
 
 const countText = (t) => (t.exact_count !== t.branch_count ? `${t.exact_count} / ${t.branch_count}` : String(t.branch_count));
@@ -71,10 +71,12 @@ export default function Tags() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <h1 className="page-title">标签管理</h1>
-        <span className="page-desc">删除时可以选择把笔记移到别的标签、新建标签，或只去掉标签</span>
-      </div>
+      <PageHero
+        kicker="LABELS · 整理抽屉"
+        title="标签"
+        desc="删除时可以把笔记移到别的标签、新建一个，或者只把标签揭下来。"
+        doodle="squiggle"
+      />
 
       {err && <div className="notice">{err}</div>}
 

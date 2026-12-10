@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { SafeHtml, useToast } from '../ui.jsx';
+import { SafeHtml, useToast, PageHero } from '../ui.jsx';
 import { useApp } from '../App.jsx';
 
 export default function Trash() {
@@ -14,12 +14,19 @@ export default function Trash() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div className="page-title">回收站</div>
-        <div className="page-desc">删除的笔记留 {days} 天，到期自动清理</div>
-      </div>
+      <PageHero
+        kicker="TRASH · 暂存"
+        title="回收站"
+        desc={`删掉的笔记在这儿躺 ${days} 天，到期自动清理。想反悔还来得及。`}
+        doodle="squiggle"
+      />
 
-      {items.length === 0 && <div className="empty">回收站是空的</div>}
+      {items.length === 0 && (
+        <div className="empty">
+          <h3>这里空空荡荡</h3>
+          删掉的笔记会先在这儿住 {days} 天，想反悔随时捡回来。
+        </div>
+      )}
 
       {items.map((n) => (
         <div key={n.id} className="card" style={{ marginBottom: 10 }}>

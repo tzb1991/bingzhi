@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { SafeHtml, Spinner, fmtDateTime, useToast } from '../ui.jsx';
+import { SafeHtml, Spinner, fmtDateTime, useToast, PageHero } from '../ui.jsx';
 import { htmlWithTags } from '../textmarks.js';
 import { NoteModal } from './Stream.jsx';
 
@@ -216,12 +216,14 @@ export default function Review() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <h1 className="page-title">回顾</h1>
-        <span className="page-desc">
-          {data ? `从 ${data.candidateCount} 条里翻 ${daily.length} 条` : '随机翻几条旧笔记'}
-        </span>
-      </div>
+      <PageHero
+        kicker="LOOK BACK · 回头看看"
+        title="翻一翻旧账"
+        desc={data
+          ? `从 ${data.candidateCount} 条里翻出 ${daily.length} 条，也许有一句正好接上今天。`
+          : '随机翻几条旧笔记，和过去的自己碰个面。'}
+        doodle="loop"
+      />
 
       <div className="seg review-tabs">
         <button className={mode === 'quick' ? 'on' : ''} onClick={() => setMode('quick')}>30 秒</button>

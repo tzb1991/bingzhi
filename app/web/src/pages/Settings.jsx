@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { useToast, Spinner } from '../ui.jsx';
+import { useToast, Spinner, PageHero } from '../ui.jsx';
 import { useApp } from '../App.jsx';
 
 export default function Settings() {
@@ -29,13 +29,16 @@ export default function Settings() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div className="page-title">设置</div>
-      </div>
+      <PageHero
+        kicker="SETTINGS · 调一调"
+        title="设置"
+        desc="Key、模型、手机访问和数据都在这张桌子上。改动即时生效，不用重启。"
+        doodle="asterisk"
+      />
 
+      <div className="section-label"><b>01</b><span>API KEY · DEEPSEEK</span></div>
       <div className="card" style={{ marginBottom: 16 }}>
-        <div className="form-label">DeepSeek API Key</div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div className="settings-row">
           <input
             className="input"
             type="password"
@@ -66,8 +69,8 @@ export default function Settings() {
         </div>
       </div>
 
+      <div className="section-label" style={{ marginTop: 22 }}><b>02</b><span>模型</span></div>
       <div className="card" style={{ marginBottom: 16 }}>
-        <div className="form-label">模型</div>
         <div className="seg">
           {['deepseek-chat', 'deepseek-reasoner'].map((m) => (
             <button key={m} className={model === m ? 'on' : ''} onClick={() => { setModel(m); save({ model: m }); }}>{m}</button>
@@ -78,8 +81,8 @@ export default function Settings() {
         </div>
       </div>
 
+      <div className="section-label" style={{ marginTop: 22 }}><b>03</b><span>手机访问</span></div>
       <div className="card" style={{ marginBottom: 16 }}>
-        <div className="form-label">手机访问</div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
           <input
             type="checkbox"
@@ -101,8 +104,8 @@ export default function Settings() {
         )}
       </div>
 
+      <div className="section-label" style={{ marginTop: 22 }}><b>04</b><span>数据</span></div>
       <div className="card" style={{ marginBottom: 16 }}>
-        <div className="form-label">数据</div>
         <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', marginBottom: 12 }}>
           <Stat n={s.counts.notes} label="笔记" />
           <Stat n={s.counts.chars.toLocaleString()} label="字数" />
@@ -111,7 +114,7 @@ export default function Settings() {
           <Stat n={s.counts.reports} label="报告" />
           <Stat n={s.counts.trash} label="回收站" />
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div className="settings-row">
           <button className="btn" onClick={() => window.open('/api/export/json')}>导出全库 JSON</button>
           <button className="btn" onClick={() => window.open('/api/export/markdown')}>导出全量 Markdown</button>
         </div>
@@ -120,8 +123,8 @@ export default function Settings() {
         </div>
       </div>
 
+      <div className="section-label" style={{ marginTop: 22 }}><b>05</b><span>关于</span></div>
       <div className="card">
-        <div className="form-label">关于</div>
         <div className="small muted" style={{ lineHeight: 1.9 }}>
           冰知 v1 · 个人卡片笔记 + 洞察观察器<br />
           记录像 flomo 一样轻，回看有结论、每条结论可点回原文。<br />

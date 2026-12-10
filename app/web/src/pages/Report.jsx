@@ -48,6 +48,16 @@ export default function Report() {
 
   return (
     <div className="page report-page">
+      <header className="report-hero">
+        <div className="page-kicker"><span className="page-kicker-dot" aria-hidden="true" />ARCHIVE · 一份洞察</div>
+        <h1 className="report-hero-title">{rep.title}</h1>
+        <div className="report-hero-meta">
+          {rep.windowLabel && <span>{rep.windowLabel}</span>}
+          {rep.createdAt && <span>{String(rep.createdAt).slice(0, 16)}</span>}
+          {rep.status !== 'done' && <span>{rep.status}</span>}
+        </div>
+      </header>
+
       <div className="report-bar">
         <button type="button" className="ghost-link" onClick={() => nav('/reports')}>← 历史洞察</button>
         <div className="report-bar-acts">
@@ -102,12 +112,7 @@ export default function Report() {
         </details>
       )}
 
-      <InsightResult
-        text={rep.text}
-        observer={rep.title}
-        windowLabel={rep.windowLabel}
-        createdAt={rep.createdAt}
-      />
+      <InsightResult text={rep.text} />
     </div>
   );
 }

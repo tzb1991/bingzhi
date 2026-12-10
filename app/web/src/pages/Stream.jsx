@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import {
   SafeHtml, Modal, ConfirmDialog, useToast, fmtDateTime, Spinner, copyToClipboard,
@@ -11,6 +11,10 @@ import {
 import { readDraft, writeDraft, clearDraft } from '../drafts.js';
 import WeeklyCard from '../components/WeeklyCard.jsx';
 import { appendSnapshot, listSnapshots } from '../draft-history.js';
+
+/* 首页页头：今天几号、星期几。只在打开页面时算一次，跨天刷新即可 */
+const TODAY = new Date();
+const TODAY_LABEL = `${TODAY.getMonth() + 1} 月 ${TODAY.getDate()} 日 · ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][TODAY.getDay()]}`;
 
 /* ---------------- 输入框 ---------------- */
 
@@ -652,7 +656,7 @@ function NoteEditor({
           <div className="composer-ghost" ref={ghostRef} aria-hidden="true" style={{ fontSize: FONT_PX[fontSize] }}>
             {text ? segments.map((sg, i) => (
               sg.c ? <span key={i} className={`tk-${sg.c}`}>{sg.t}</span> : <React.Fragment key={i}>{sg.t}</React.Fragment>
-            )) : <span className="ph">{editing ? '正文…' : '现在的想法是…'}</span>}
+            )) : <span className="ph">{editing ? '正文…' : '现在脑子里飘着什么？'}</span>}
             {text.endsWith('\n') ? '\u200b' : null}
           </div>
         )}
@@ -672,7 +676,7 @@ function NoteEditor({
           }}
           onCompositionEnd={() => setImeLag(false)}
           onBlur={() => setTimeout(() => { setPop(null); setAaOpen(false); setImeLag(false); }, 160)}
-          placeholder={editing ? '正文…' : '现在的想法是…'}
+          placeholder={editing ? '正文…' : '现在脑子里飘着什么？'}
           spellCheck={false}
           rows={1}
           className={imeLag ? 'ime-lag' : ''}
@@ -1370,6 +1374,7 @@ function BatchTagDialog({ open, count, tags, onClose, onSubmit }) {
 /* ---------------- 页面 ---------------- */
 export default function Stream() {
   const [params, setParams] = useSearchParams();
+  const nav = useNavigate();
   const tag = params.get('tag') || '';
   const untagged = params.get('untagged') === '1';
   const [items, setItems] = useState([]);
@@ -1540,7 +1545,32 @@ export default function Stream() {
   };
 
   return (
-    <div className={`page ${selectMode ? 'batch-on' : ''}`}>
+    <div className={`page page-home ${selectMode ? 'batch-on' : ''}`}>
+      {!tag && !untagged && (
+        <section className="home-hero" aria-label="今天">
+          <div className="hh-copy">
+            <div className="hh-kicker"><i aria-hidden="true" /> {TODAY_LABEL} · 已记 {boot?.counts?.notes ?? 0} 条</div>
+            <h1 className="hh-title">把想法，<br /><span className="hh-mark">摊在桌面上</span>。</h1>
+            <p className="hh-sub">随手丢下一句。标签、关联和洞察，等它自己长出来再说。</p>
+          </div>
+          <div className="hh-sticker" aria-hidden="true">
+            <b>{boot?.counts?.notes ?? 0}</b>
+            <span>NOTES</span>
+          </div>
+        </section>
+      )}
+
+      {(tag || untagged) && <h1 className="sr-only">{untagged ? '未分类笔记' : `#${tag}`}</h1>}
+
+      {(tag || untagged) && (
+        <div className="stream-filter">
+          <span className="stream-filter-k">正在看</span>
+          <span className="stream-filter-tag">{untagged ? '未分类' : `#${tag}`}</span>
+          <span className="stream-filter-count">{items.length} 条</span>
+          <button type="button" className="stream-filter-clear" onClick={() => nav('/')}>回到全部</button>
+        </div>
+      )}
+
       <div className="composer-dock">
         <Composer onCreated={onCreated} tagsFlat={tagsFlat} />
       </div>
@@ -1560,19 +1590,20 @@ export default function Stream() {
 
       {!untagged && !tag && items.length === 0 && !loading && (
         <div className="empty">
-          <h3>记下第一句想法，剩下的交给 AI 洞察</h3>
-          或者先去 <a href="/import" className="ghost-link">导入旧的 flomo 笔记</a>
+          <h3>桌面还是空的</h3>
+          写下第一句，或者先去 <a href="/import" className="ghost-link">把旧 flomo 搬进来</a>。
         </div>
       )}
 
       {untagged && !loading && items.length === 0 && (
         <div className="empty">
-          <h3>没有未分类的笔记</h3>
-          都整理好了。
+          <h3>抽屉合上了</h3>
+          没有未分类的笔记，都整理好了。
         </div>
       )}
 
       {/* 不按天分组：每条卡片自己带「年月日 时分」，长列表往下滑也不会丢日期 */}
+      <div className="note-wall">
       {items.map((n) => (
         <NoteCard
           key={n.id}
@@ -1597,10 +1628,11 @@ export default function Stream() {
           onTranslate={(x) => { setActiveView('en'); setActive(x); }}
         />
       ))}
+      </div>
 
       <div ref={sentinel} style={{ height: 1 }} />
       {loading && <div className="empty" style={{ padding: 24 }}><Spinner dark /></div>}
-      {done && items.length > 0 && <div className="empty" style={{ padding: 26 }}>到这里就是全部了</div>}
+      {done && items.length > 0 && <div className="empty" style={{ padding: 26 }}>就这些，桌子见底了。</div>}
 
       {active && (
         <NoteModal

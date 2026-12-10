@@ -61,14 +61,15 @@ export default function Setup() {
   };
 
   return (
-    <div className="page" style={{ maxWidth: 620, paddingTop: 60 }}>
-      <div style={{ marginBottom: 30 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-          <img className="brand-mark" src="/icons/icon-192.png?v=2" alt="冰知" style={{ width: 30, height: 30, borderRadius: 9 }} />
-          <span style={{ fontSize: 22, fontWeight: 650 }}>冰知</span>
+    <div className="setup-wrap">
+      <header className="setup-hero">
+        <img className="brand-mark" src="/icons/icon-192.png?v=2" alt="冰知" />
+        <div>
+          <div className="page-kicker"><span className="page-kicker-dot" aria-hidden="true" />HELLO · 第一次见面</div>
+          <h1 className="setup-hero-title">先认识一下。</h1>
+          <p className="setup-hero-sub">配 Key 只影响洞察，记笔记不用。第三件才是重点：让 AI 读一遍你的笔记，写一段判断。</p>
         </div>
-        <div className="muted">配 Key 只影响洞察，记笔记不用。第三件才是重点：让 AI 读一遍你的笔记。</div>
-      </div>
+      </header>
 
       <Steps current={step} />
 
@@ -138,9 +139,11 @@ export default function Setup() {
           <div style={{ display: 'grid', gap: 10 }}>
             {(boot?.observers || []).map((o) => (
               <div key={o.id} className="obs-card" onClick={() => nav('/observe')}>
-                <span className="obs-cat">{o.category}</span>
-                <div className="obs-name">{o.name}</div>
-                <div className="obs-line">{o.oneLiner}</div>
+                <span className="obs-body">
+                  <span className="obs-cat">{o.category}</span>
+                  <span className="obs-name">{o.name}</span>
+                  <span className="obs-line">{o.oneLiner}</span>
+                </span>
               </div>
             ))}
             {!boot?.observers?.length && <div className="small muted">还没有可用的视角</div>}
@@ -158,22 +161,19 @@ export default function Setup() {
 function Steps({ current }) {
   const items = ['配 Key', '导入旧笔记', '跑第一次洞察'];
   return (
-    <div style={{ display: 'flex', gap: 8, marginBottom: 22 }}>
+    <div className="setup-steps">
       {items.map((t, i) => {
         const n = i + 1;
         const on = current === n;
         const done = current > n;
         return (
-          <div key={t} style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: on || done ? 1 : 0.42 }}>
-            <span style={{
-              width: 20, height: 20, borderRadius: '50%', display: 'grid', placeItems: 'center',
-              fontSize: 11, fontWeight: 700,
-              background: done ? 'var(--accent)' : on ? 'var(--navy)' : '#dde6ec',
-              color: on || done ? '#fff' : 'var(--ink-3)',
-            }}>{done ? '✓' : n}</span>
-            <span className="small" style={{ fontWeight: on ? 600 : 400 }}>{t}</span>
-            {i < items.length - 1 && <span style={{ width: 18, height: 1, background: 'var(--line)' }} />}
-          </div>
+          <React.Fragment key={t}>
+            <div className={`setup-step ${on ? 'on' : ''} ${done ? 'done' : ''}`}>
+              <span className="setup-step-num">{done ? '✓' : String(n).padStart(2, '0')}</span>
+              <span className="setup-step-t">{t}</span>
+            </div>
+            {i < items.length - 1 && <span className="setup-step-line" aria-hidden="true" />}
+          </React.Fragment>
         );
       })}
     </div>

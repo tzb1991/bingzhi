@@ -73,6 +73,8 @@ app/
 │   ├── run.sh              launchd 实际执行的入口（动态找 node）
 │   ├── service.sh          守护进程的 install / start / stop / restart / status / logs
 │   └── watch.js            监听源码改动，自动 build + kickstart 重启
+├── design/
+│   └── DESIGN.md           视觉规范：纸感配色、字号、间距、拼贴规则与迁移账本
 ├── web/                    前端（React + Vite）
 │   └── src/
 │       ├── App.jsx         外壳 + 侧栏（全部/未分类/搜索/标签树/回看/AI 洞察/历史洞察…）
@@ -82,13 +84,21 @@ app/
 │       ├── dates.js        本地日期（搜索时间范围 / 统计热力图）
 │       ├── drafts.js       写作草稿的本地存取（localStorage，按笔记 id 分开，7 天过期）
 │       ├── draft-history.js 编辑快照（IndexedDB，单篇 20 版，7 天过期）
-│       ├── ui.jsx          toast / 抽屉 / 行内 markdown / 富文本白名单
+│       ├── ui.jsx          toast / 抽屉 / 页头 / 手绘装饰 / 行内 markdown / 富文本白名单
 │       ├── components/InsightResult.jsx  洞察正文：观察台、历史、单份报告共用这一个
 │       └── pages/          Stream / Search / Review / Stats / Tags / Observe / Report / Reports / ImportPage / Trash / Settings / Setup
 └── data/                   运行时数据（不是代码）
     ├── bingzhi.db          SQLite 库
     └── images/<noteId>/    图片按笔记分目录
 `data/` 整个拷走就是备份。也可以在设置页导出全库 JSON / 全量 Markdown。
+
+## 视觉
+
+界面按 `design/DESIGN.md` 做：暖灰纸 `#e5e7eb`、黑墨、单一金盏黄 `#ecca53`；控件全胶囊，内容纸片直角，不用柔和投影。首页是张「桌面」：大标题、胶带贴着的输入区、本周小票、两列图钉拼贴墙；其余页面共用同一套页头、编号章节和手绘装饰。
+
+- 改颜色 / 字号 / 圆角：先改 `web/src/styles.css` 顶部的令牌，再改页面，别把裸色值写回组件
+- 加页面：从 `ui.jsx` 的 `PageHero` 开始，别自己拼页头
+- 倾斜、胶带、图钉都只是装饰，`prefers-reduced-motion` 下会停
 
 ## 数据与备份
 

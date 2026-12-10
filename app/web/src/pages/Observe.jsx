@@ -310,6 +310,12 @@ export default function Observe() {
           );
         })}
         {!observers.length && <div className="empty">还没有可用的视角</div>}
+
+        <div className="obs-tip" aria-hidden="true">
+          <span className="obs-tip-k">怎么读</span>
+          <p>选一个视角，再选范围，点开始。它读完整段笔记，写一段判断——不是聊天，也不是摘要。</p>
+          <span className="obs-tip-mark">✳</span>
+        </div>
       </div>
 
       <div className="obs-run">
