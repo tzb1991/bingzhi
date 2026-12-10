@@ -115,15 +115,95 @@ img { max-width: 100%; }
   color: var(--ink);
   line-height: 1;
 }
-.brand-sub {
-  margin-left: auto;
-  font: 10px/1.5 var(--mono);
+/* 头像右边的「更多」：平时是个三点，鼠标移入摊开成小菜单 */
+.side-more { position: relative; margin-left: auto; flex: 0 0 auto; }
+.side-more-btn {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: none;
   color: var(--ink-3);
-  border: 1px solid var(--ash);
-  border-radius: var(--pill);
-  padding: 1px 7px;
-  letter-spacing: 0.04em;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
+.side-more-btn:hover, .side-more-btn.on { background: var(--paper-deep); border-color: var(--ash); color: var(--ink); }
+.side-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  min-width: 122px;
+  padding: 5px;
+  background: var(--sheet);
+  border: 1.5px solid var(--ink);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s;
+}
+.side-more-menu.on { opacity: 1; visibility: visible; transform: none; }
+.side-more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  border-radius: var(--pill);
+  color: var(--ink-2);
+}
+.side-more-item:hover { background: var(--paper-deep); color: var(--ink); }
+.side-more-item.active { background: var(--marigold); color: var(--ink); }
+.side-more-item .cnt {
+  margin-left: auto;
+  font: 11px/1 var(--mono);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 头像正下方的热敏统计：18 周 × 7 天，刚好铺满侧栏；点开进完整统计 */
+.side-heat {
+  display: block;
+  width: calc(100% - 20px);
+  margin: 0 10px clamp(6px, 1.2vh, 12px);
+  padding: 7px 9px 9px;
+  border: 1px solid var(--ash);
+  border-radius: 0;
+  background: var(--sheet);
+  text-align: left;
+  color: inherit;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+.side-heat:hover { border-color: var(--ink); box-shadow: 2px 2px 0 var(--ash); }
+.side-heat-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 7px;
+  font: 10px/1.4 var(--mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.side-heat-meta {
+  margin-left: auto;
+  font: 10.5px/1.4 var(--mono);
+  letter-spacing: 0;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+.side-heat-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 9px);
+  grid-auto-columns: 9px;
+  gap: 1.5px;
+  width: max-content;
+}
+.side-heat .heat-cell { width: 9px; height: 9px; border-radius: 0; }
 
 .side-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
@@ -200,17 +280,34 @@ img { max-width: 100%; }
   color: var(--ink-3);
   text-transform: uppercase;
 }
-.side-label-link {
+/* 分组标题：笔记是这一组的总名 */
+.side-label-main { padding-top: clamp(10px, 2vh, 22px); }
+
+/* 分组标题右边的小图标（搜索、管理标签） */
+.side-icon-link {
   margin-left: auto;
-  font: 10.5px/1.4 var(--font);
-  letter-spacing: 0;
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-  text-transform: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: var(--ink-3);
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
-.side-label-link:hover { color: var(--danger); }
+.side-icon-link:hover { background: var(--paper-deep); border-color: var(--ash); color: var(--ink); }
+.side-icon-link.active { background: var(--marigold-soft); border-color: var(--ink); color: var(--ink); }
+
+/* 组内层级：一条虚线把「谁属于谁」画出来，子项不抢主项的位置 */
+.side-group {
+  margin: 0 10px 2px 20px;
+  padding-left: 3px;
+  border-left: 1px dashed var(--ash);
+}
+.side-group > .side-item { margin: 1px 0 1px 4px; }
+.side-group .side-sub { font-size: 13px; }
+.side-group .side-label { padding: 12px 8px 4px 16px; }
+.side-group > .tag-row { margin: 1px 0 1px 2px; }
 
 .tag-row {
   display: flex;
@@ -1737,7 +1834,34 @@ button.chain-toggle:hover { color: var(--ink); background: var(--sheet); }
 .tag-manage-row:last-child { border-bottom: 0; }
 .tag-manage-row:hover { background: var(--marigold-soft); }
 .tag-manage-hash { color: var(--ink); font-size: 15px; flex: 0 0 auto; }
-.tag-manage-name { font-size: 13.5px; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 名字就是改名入口：平时看着是文字，悬停才露出「可改」那点意思 */
+.tag-manage-name {
+  font-size: 13.5px;
+  color: var(--ink);
+  min-width: 0;
+  padding: 1px 4px;
+  margin-left: -4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: inherit;
+}
+.tag-manage-name:hover { border-color: var(--ink-3); background: var(--sheet); }
+.tag-manage-parent { font-size: 13.5px; color: var(--ink-3); flex: 0 0 auto; white-space: nowrap; }
+.tag-manage-input {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 13.5px;
+  border: 1.5px solid var(--ink);
+  border-radius: 0;
+  background: var(--sheet);
+}
 .tag-manage-count { margin-left: auto; font: 11.5px/1.4 var(--mono); color: var(--ink-3); white-space: nowrap; }
 .tag-manage-row .btn { flex: 0 0 auto; }
 
@@ -2362,11 +2486,10 @@ button.chain-toggle:hover { color: var(--ink); background: var(--sheet); }
     box-shadow: 10px 0 0 rgba(0, 0, 0, 0.08);
   }
   .sidebar.open { transform: none; }
-  .brand-sub { display: none; }
   .side-close {
     display: grid;
     place-items: center;
-    margin-left: auto;
+    margin-left: 6px;
     width: 32px;
     height: 32px;
     border: 1px solid var(--ash);
@@ -2519,15 +2642,7 @@ button.chain-toggle:hover { color: var(--ink); background: var(--sheet); }
   .quick-block, .weekly, .wk, .insight-item, .stat-cell { transform: none !important; }
 }
 
-/* ---------- 补充：筛选条 / 侧栏快捷键 / 单份洞察页头 / 编号章节 ---------- */
-.side-kbd {
-  margin-left: auto;
-  font: 10px/1.6 var(--mono);
-  color: var(--ink-3);
-  border: 1px solid var(--ash);
-  border-radius: 4px;
-  padding: 0 5px;
-}
+/* ---------- 补充：筛选条 / 单份洞察页头 / 编号章节 ---------- */
 
 .stream-filter {
   display: flex;

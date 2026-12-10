@@ -335,6 +335,44 @@ function deleteTag(payload) {
   return { removed: tag, mode, target, notes: affected.length, counts: counts() };
 }
 
+/** 改标签名：只换最后一段，子标签跟着换前缀。
+ *  标签只存在 note_tags 里（正文的 #标签 在写入时就摘掉了），所以不用动笔记正文。 */
+function renameTag(payload) {
+  const from = cleanTagPath(payload.tag);
+  if (!from) throw new HttpError(400, '标签名不合法');
+  const seg = String(payload.name || '').trim();
+  if (!seg) throw new HttpError(400, '新名字不能为空');
+  if (/[\s#<>/]/.test(seg)) throw new HttpError(400, '新名字里不能有空格、# 或 /');
+  if (seg.length > 24) throw new HttpError(400, '新名字最多 24 个字');
+
+  const parent = from.includes('/') ? from.slice(0, from.lastIndexOf('/') + 1) : '';
+  const to = parent + seg;
+  if (to === from) return { tag: to, notes: 0, counts: counts() };
+
+  const taken = db.prepare('SELECT 1 FROM note_tags WHERE tag_path=? OR tag_path LIKE ? LIMIT 1').get(to, `${to}/%`);
+  if (taken) throw new HttpError(400, `已经有 #${to} 了，换个名字`);
+
+  const rows = db.prepare('SELECT note_id, tag_path FROM note_tags WHERE tag_path=? OR tag_path LIKE ?')
+    .all(from, `${from}/%`);
+  if (!rows.length) throw new HttpError(404, '这个标签下没有笔记');
+
+  // 同一条笔记可能已经带着改后的名字（INSERT OR IGNORE 会吃掉冲突），先删旧再落新
+  const del = db.prepare('DELETE FROM note_tags WHERE note_id=? AND tag_path=?');
+  const add = db.prepare('INSERT OR IGNORE INTO note_tags(note_id,tag_path) VALUES(?,?)');
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      del.run(r.note_id, r.tag_path);
+      add.run(r.note_id, to + r.tag_path.slice(from.length));
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  return { tag: to, notes: new Set(rows.map((r) => r.note_id)).size, counts: counts() };
+}
+
 /* ---------- 报告 ---------- */
 
 /** 旧报告是「观察 N / 角度 / 结论 / 证据」的结构化输出。
@@ -716,6 +754,9 @@ export async function handleApi(req, res, url) {
   /* --- tags --- */
   if (p === '/tags/delete' && method === 'POST') {
     return json(res, deleteTag(await readJson(req)));
+  }
+  if (p === '/tags/rename' && method === 'POST') {
+    return json(res, renameTag(await readJson(req)));
   }
   if (p === '/tags' && method === 'GET') return json(res, { tree: tagTree(), flat: tagStats(), counts: counts() });
 

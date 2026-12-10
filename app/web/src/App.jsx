@@ -3,6 +3,7 @@ import { Routes, Route, NavLink, useLocation, useNavigate, useSearchParams, Navi
 import { api } from './api.js';
 import { attachInsightRun, insightPhaseText, useInsightRunStatus } from './insight-runs.js';
 import { Spinner, ToastHost } from './ui.jsx';
+import SideHeat from './components/SideHeat.jsx';
 import Stream from './pages/Stream.jsx';
 import Search from './pages/Search.jsx';
 import Review from './pages/Review.jsx';
@@ -58,6 +59,67 @@ function TagNode({ node, level, current, onPick }) {
         </div>
       )}
     </>
+  );
+}
+
+/** 头像右边的「更多」：悬停展开，进页面/点外面自动收起。
+ *  统计、导入、设置、回收站从菜单里挪到这儿，侧栏只留内容和回顾、洞察两条主线。 */
+function SideMore({ onPick }) {
+  const { boot } = useApp();
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const loc = useLocation();
+
+  useEffect(() => { setOpen(false); }, [loc.pathname, loc.search]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
+  const items = [
+    { to: '/stats', label: '统计' },
+    { to: '/import', label: '导入' },
+    { to: '/settings', label: '设置' },
+    { to: '/trash', label: '回收站', cnt: boot?.counts?.trash || '' },
+  ];
+
+  return (
+    <div
+      className="side-more"
+      ref={ref}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        className={`side-more-btn ${open ? 'on' : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="更多"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <circle cx="3.2" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.8" cy="8" r="1.3" />
+        </svg>
+      </button>
+      <div className={`side-more-menu ${open ? 'on' : ''}`} role="menu">
+        {items.map((it) => (
+          <NavLink
+            key={it.to}
+            to={it.to}
+            role="menuitem"
+            className={({ isActive }) => `side-more-item ${isActive ? 'active' : ''}`}
+            onClick={() => { setOpen(false); onPick?.(); }}
+          >
+            <span>{it.label}</span>
+            {it.cnt ? <span className="cnt">{it.cnt}</span> : null}
+          </NavLink>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -119,46 +181,16 @@ function Sidebar({ open, onClose }) {
       <div className="brand">
         <img className="brand-mark" src="/icons/icon-192.png?v=2" alt="冰知" />
         <div className="brand-name">冰知</div>
-        <div className="brand-sub">v1</div>
+        <SideMore onPick={onClose} />
         <button className="side-close" onClick={onClose} aria-label="收起菜单">✕</button>
       </div>
 
       <div className="side-wrap">
         <div className="side-scroll" ref={scrollRef} onScroll={measure}>
           <div className="side-inner" ref={innerRef} onClick={onInnerClick}>
-            <NavLink to="/search" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>搜索</span>
-              <span className="side-kbd">⌘K</span>
-            </NavLink>
-            <NavLink to="/" end className={({ isActive }) => `side-item ${isActive && !params.get('tag') && !untagged ? 'active' : ''}`}>
-              <span>全部笔记</span>
-              <span className="cnt">{boot?.counts?.notes ?? ''}</span>
-            </NavLink>
-            {/* 用函数式 className：NavLink 默认会给匹配的链接补一个 active 类，
-                而它只按路径匹配，「未分类」的路径也是 /，会在「全部笔记」时被一起点亮 */}
-            <NavLink to="/?untagged=1" className={() => `side-item ${untagged ? 'active' : ''}`}>
-              <span>未分类</span>
-              <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
-            </NavLink>
+            {/* 头像正下方就是这一年：不点也看得见写没写 */}
+            <SideHeat onOpen={() => nav('/stats')} refreshKey={boot?.counts?.notes} />
 
-            <div className="side-label">
-              标签
-              <NavLink to="/tags" className="side-label-link" onClick={onClose}>管理</NavLink>
-            </div>
-            {tree.map((n) => (
-              <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
-            ))}
-            {!tree.length && <div className="tag-row" style={{ color: 'var(--ink-3)', cursor: 'default' }}>还没有标签</div>}
-
-            <div className="side-label">回看</div>
-            <NavLink to="/review" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>回顾</span>
-            </NavLink>
-            <NavLink to="/stats" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>统计</span>
-            </NavLink>
-
-            <div className="side-label">洞察</div>
             <NavLink to="/observe" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
               <span>AI 洞察</span>
               {insightLive && (
@@ -168,22 +200,54 @@ function Sidebar({ open, onClose }) {
               )}
               {insightFresh && <span className="side-live side-live-done" title="刚写好，点开看">写好了</span>}
             </NavLink>
-            <NavLink to="/reports" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>历史洞察</span>
-              <span className="cnt">{boot?.counts?.reports ?? ''}</span>
+            <div className="side-group">
+              <NavLink to="/reports" className={({ isActive }) => `side-item side-sub ${isActive ? 'active' : ''}`}>
+                <span>历史洞察</span>
+                <span className="cnt">{boot?.counts?.reports ?? ''}</span>
+              </NavLink>
+            </div>
+
+            <NavLink to="/review" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
+              <span>回顾</span>
             </NavLink>
 
-            <div className="side-label">数据</div>
-            <NavLink to="/import" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>导入</span>
-            </NavLink>
-            <NavLink to="/trash" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>回收站</span>
-              <span className="cnt">{boot?.counts?.trash || ''}</span>
-            </NavLink>
-            <NavLink to="/settings" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
-              <span>设置</span>
-            </NavLink>
+            {/* 笔记是这一组的总名，下面是它自己的页签；标签可以无限往下分，
+                所以标签那一行只留一个管理图标，把版面还给树本身 */}
+            <div className="side-label side-label-main">
+              笔记
+              <NavLink to="/search" className="side-icon-link" title="搜索（⌘K）" aria-label="搜索">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="10.6" cy="10.6" r="6.4" stroke="currentColor" strokeWidth="2" />
+                  <path d="m15.4 15.4 4.4 4.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </NavLink>
+            </div>
+            <div className="side-group">
+              <NavLink to="/" end className={({ isActive }) => `side-item side-sub ${isActive && !params.get('tag') && !untagged ? 'active' : ''}`}>
+                <span>全部笔记</span>
+                <span className="cnt">{boot?.counts?.notes ?? ''}</span>
+              </NavLink>
+              {/* 用函数式 className：NavLink 默认会给匹配的链接补一个 active 类，
+                  而它只按路径匹配，「未分类」的路径也是 /，会在「全部笔记」时被一起点亮 */}
+              <NavLink to="/?untagged=1" className={() => `side-item side-sub ${untagged ? 'active' : ''}`}>
+                <span>未分类</span>
+                <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
+              </NavLink>
+
+              <div className="side-label side-label-in">
+                标签
+                <NavLink to="/tags" className="side-icon-link" title="管理标签：改名、删除" aria-label="管理标签">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3 13l.7-3 7.4-7.4a1.1 1.1 0 0 1 1.6 0l1.7 1.7a1.1 1.1 0 0 1 0 1.6L6.9 13.3 3.9 14z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                    <path d="M9.6 3.6 12.4 6.4" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
+                </NavLink>
+              </div>
+              {tree.map((n) => (
+                <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
+              ))}
+              {!tree.length && <div className="tag-row" style={{ color: 'var(--ink-3)', cursor: 'default' }}>还没有标签</div>}
+            </div>
           </div>
         </div>
         <div className={`side-fade side-fade-top ${edges.top ? 'on' : ''}`} />

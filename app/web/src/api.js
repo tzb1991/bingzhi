@@ -37,6 +37,7 @@ export const api = {
   stats: () => req('/stats'),
   tags: () => req('/tags'),
   deleteTag: (body) => req('/tags/delete', { method: 'POST', body }),
+  renameTag: (body) => req('/tags/rename', { method: 'POST', body }),
 
   notes: (params) => req(`/notes?${qs(params)}`),
   note: (id) => req(`/notes/${id}`),

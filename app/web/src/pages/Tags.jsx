@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Modal, Spinner, useToast, PageHero } from '../ui.jsx';
 import { useApp } from '../App.jsx';
 
 const countText = (t) => (t.exact_count !== t.branch_count ? `${t.exact_count} / ${t.branch_count}` : String(t.branch_count));
+const lastSeg = (p) => p.slice(p.lastIndexOf('/') + 1);
+const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
 export default function Tags() {
   const toast = useToast();
@@ -16,6 +18,9 @@ export default function Tags() {
   const [target, setTarget] = useState('');
   const [newTag, setNewTag] = useState('');
   const [busy, setBusy] = useState(false);
+  // 就地改名：edit = { path, name }
+  const [edit, setEdit] = useState(null);
+  const renaming = useRef(false);
 
   const load = async () => {
     try {
@@ -69,12 +74,35 @@ export default function Tags() {
   const affected = del?.branch_count || 0;
   const hasChildren = del && del.branch_count !== del.exact_count;
 
+  /** 点名字就地改名：只改最后一段，子标签跟着换前缀 */
+  const startRename = (t) => setEdit({ path: t.path, name: lastSeg(t.path) });
+
+  const commitRename = async () => {
+    if (!edit || renaming.current) return;
+    const next = edit.name.trim();
+    if (!next || next === lastSeg(edit.path)) { setEdit(null); return; }
+    renaming.current = true;
+    const from = edit.path;
+    setEdit(null);
+    try {
+      const r = await api.renameTag({ tag: from, name: next });
+      toast(`#${from} 已改名 #${r.tag}，${r.notes} 条笔记跟着换`);
+      await load();
+      await refresh();
+      bumpTags();
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      renaming.current = false;
+    }
+  };
+
   return (
     <div className="page">
       <PageHero
         kicker="LABELS · 整理抽屉"
         title="标签"
-        desc="删除时可以把笔记移到别的标签、新建一个，或者只把标签揭下来。"
+        desc="点标签名就能改；删除时可以把笔记移到别的标签、新建一个，或者只把标签揭下来。"
         doodle="squiggle"
       />
 
@@ -86,7 +114,33 @@ export default function Tags() {
             {tags.map((t) => (
               <div className="tag-manage-row" key={t.path} style={{ paddingLeft: 10 + t.depth * 16 }}>
                 <span className="tag-manage-hash">#</span>
-                <span className="tag-manage-name">{t.path}</span>
+                {edit?.path === t.path ? (
+                  <>
+                    {parentOf(t.path) ? <span className="tag-manage-parent">{parentOf(t.path)}/</span> : null}
+                    <input
+                      className="input tag-manage-input"
+                      autoFocus
+                      value={edit.name}
+                      spellCheck={false}
+                      aria-label={`#${t.path} 的新名字`}
+                      onChange={(e) => setEdit({ path: t.path, name: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
+                        else if (e.key === 'Escape') { e.preventDefault(); setEdit(null); }
+                      }}
+                      onBlur={commitRename}
+                    />
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="tag-manage-name"
+                    title="点一下改名（子标签会一起改）"
+                    onClick={() => startRename(t)}
+                  >
+                    {t.path}
+                  </button>
+                )}
                 <span
                   className="tag-manage-count"
                   title={t.exact_count !== t.branch_count ? `本级 ${t.exact_count} 条 / 含子标签 ${t.branch_count} 条` : `${t.branch_count} 条`}

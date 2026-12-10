@@ -77,7 +77,8 @@ app/
 │   └── DESIGN.md           视觉规范：纸感配色、字号、间距、拼贴规则与迁移账本
 ├── web/                    前端（React + Vite）
 │   └── src/
-│       ├── App.jsx         外壳 + 侧栏（全部/未分类/搜索/标签树/回看/AI 洞察/历史洞察…）
+│       ├── App.jsx         外壳 + 侧栏（热敏统计/洞察/回顾/笔记；头像右侧「更多」菜单）
+│       ├── heat.js         热力图算法：统计页整年、侧栏近 18 周同一口径
 │       ├── api.js          接口封装 + SSE
 │       ├── insight-runs.js 洞察生成状态：切菜单不断流、刷新后接回、断线重连
 │       ├── textmarks.js    列表标记 / 标签分段的纯函数（无 DOM，可直接 node 跑）
@@ -137,7 +138,8 @@ app/
 - **搜索页 `/search`**：`GET /api/notes?q=&tag=&from=&to=`，正文与 `note_tags` 一起匹配（标签不在 `body_text` 里，必须单独搜）；`⌘K` / `Ctrl+K` 全局唤起，结果就地打开 `NoteModal`（只读），不离开结果页。
 - **回顾页 `/review`**：`GET /api/review?tag=&seed=`，按「日期 + 标签」做稳定随机，同一天同一标签回来还是同一组；`seed` 变化就是「换一批」；`onThisDay` 是同月同日的历史笔记。顶部「本周一页」由 `GET /api/weekly` 提供。
 - **统计页 `/stats`**：`GET /api/stats` 返回 `byDay`（近 365 天）、`byMonth`（12 个月）、`byTag`、`activeDays`、`currentStreak`、`longestStreak`；前端只负责画，不再另算一遍。
-- **标签管理 `/tags`**：`POST /api/tags/delete`，`mode = move / new / remove`；父标签会连同子标签一起处理，受影响笔记先加目标标签再摘掉整个分支。侧栏「标签」右侧「管理」进入。
+- **标签管理 `/tags`**：`POST /api/tags/delete`，`mode = move / new / remove`；父标签会连同子标签一起处理，受影响笔记先加目标标签再摘掉整个分支。侧栏「标签」右侧的铅笔图标进入。
+- **标签改名**：`POST /api/tags/rename`，`{ tag, name }` 只换路径最后一段，子标签跟着换前缀（一个事务里删旧插新）。标签只存在 `note_tags` 里——正文的 `#标签` 在写入时就摘掉了——所以不用动笔记正文。管理页点标签名就地改，回车保存、Esc 取消；重名和非法字符（空格 / `#` / `/`）直接拒绝。
 - **未分类批量加标签**：`/` 的 `?untagged=1` 视图可勾选多条，走 `POST /api/notes/batch-tags`；目标标签不存在时直接创建。新标签也会在下次 `GET /api/tags` 出现。
 - **写新标签**：输入 `#xxx` 时，若输入不是已有标签，建议列表高亮「新建」，直接回车按输入落下来；方向键/鼠标点过建议后才走选中的那个。标签仍是在保存笔记时落库。
 - **报告删除**：生成中的报告 30 分钟内不能删；删除在一个事务里清掉编号映射和 prompt。启动时会清理历史无主报告数据。
