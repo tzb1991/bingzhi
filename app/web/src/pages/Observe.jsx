@@ -87,6 +87,7 @@ export default function Observe() {
   const [runWindow, setRunWindow] = useState('');
   const [result, setResult] = useState(null);
   const [err, setErr] = useState(null);
+  const [phase, setPhase] = useState('');
   const popRef = useRef(null);
   const resultRef = useRef(null);
   const closerRef = useRef(null);
@@ -163,14 +164,21 @@ export default function Observe() {
     setRunWindow('');
     setResult(null);
     setErr(null);
+    setPhase('');
 
     let label = '';
     closerRef.current = streamObserver(selected.id, { window: windowSpec, tags, untagged }, {
       meta: (m) => { label = m.window?.label || ''; setRunWindow(label); },
+      progress: (m) => {
+        if (m.phase === 'prescan') setPhase(`正在数一遍触发源（${m.batch}/${m.total}）`);
+        else if (m.phase === 'batch') setPhase(`正在读第 ${m.batch}/${m.total} 批`);
+        else setPhase('');
+      },
       delta: (m) => setBuf((b) => b + m.text),
       done: (m) => {
         closerRef.current = null;
         setRunning(null);
+        setPhase('');
         setResult({
           text: m.text || '',
           observerName: selected.name,
@@ -181,6 +189,7 @@ export default function Observe() {
       error: (m) => {
         closerRef.current = null;
         setRunning(null);
+        setPhase('');
         setErr(m.message || '这次没跑成');
       },
     });
@@ -214,7 +223,7 @@ export default function Observe() {
           <span className="scope-trigger-caret" aria-hidden="true">{open ? '收起' : '修改'}</span>
         </button>
 
-        {running && <span className="obs-running"><Spinner dark /> 正在读这些笔记</span>}
+        {running && <span className="obs-running"><Spinner dark /> {phase || '正在读这些笔记'}</span>}
 
         {open && (
           <div className="scope-pop" ref={popRef}>

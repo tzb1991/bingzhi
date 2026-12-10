@@ -4,6 +4,7 @@
   "name": "情绪触发源",
   "oneLiner": "什么在反复触发你，你又是怎么反应的",
   "enabled": true,
+  "prescan": "trigger-count",
   "defaultWindow": "all",
   "maxChars": 80000,
   "temperature": 0.3,

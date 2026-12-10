@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import db, { now, uid, modelName } from './db.js';
 import { OBSERVER_DIR, MAX_CHARS_PER_RUN, TOKEN_PER_CHAR } from './config.js';
-import { chatStream, ModelError } from './deepseek.js';
+import { chat, chatStream, ModelError } from './deepseek.js';
 import { PERSON_RULE } from './text.js';
 
 /* ---------------- 配置 ---------------- */
@@ -226,6 +226,200 @@ export function buildIncrementalBlock(observerId, enabled = true) {
   };
 }
 
+/* ---------------- 预扫：触发源计数 ---------------- */
+
+/* 分批读的时候，模型每批只看得到一段，「出现三次才算模式」这类频次判断会退化成本批计数。
+   所以生成之前先单独跑一遍只做计数的扫描，把全量计数表塞进 system prompt。
+   扫描本身也按同样的分批评分，标签用「此前已经出现过的」清单拉齐，避免同一种触发源被写成两种说法。 */
+
+const TRIGGER_SCAN_SYSTEM = `你是一个只做计数、不写判断的标注员。你会看到按时间升序编号的笔记原文，编号全局唯一。
+
+任务：找出这些笔记里出现过的情绪触发源，逐个记下它出现在哪几条笔记、最强的那次反应有多强。你的输出会给另一个写判断的模型用，所以只给计数，不评价、不总结、不建议。
+
+规则：
+1. 触发源写成具体的事，不超过 14 个字。写「汇报被当众打断」「约好的事被临时取消」；不要写「工作压力」「人际关系」「情绪问题」这类空词。
+2. 同一条笔记里同一个触发源只记一次；一条笔记里有几个触发源就分别记几条。
+3. 强度只认笔记里写明的反应：强＝哭出来、激烈争执、气到发抖、摔门而出、整夜睡不着这类明显反应；中＝写了明确的情绪词和应对动作（很烦、不想回消息、躲着人）；弱＝只是轻微起伏（有点烦、不太顺、心里堵）。拿不准记「弱」。
+4. 只记作者自己的情绪反应：笔记里别人的情绪不算，只写了事、没写作者反应的也不记。
+5. 正向触发同样要记，比如一被肯定就干劲拉满。
+6. 此前各批已经出现过的触发源（能归进去就照抄这个标签，不要换一种说法）：{{KNOWN}}
+7. 只输出一个 json 对象，不要解释文字，不要代码块。格式：
+{"triggers":[{"label":"汇报被当众打断","strength":"强","notes":[12,45],"reaction":"当天不再回工作消息"}]}
+reaction 可选，最多 12 个字，写最常见的那种反应。`;
+
+/** 预扫失败时给生成模型的说明：频次没有全局依据，正文要按「拿不准」处理 */
+function prescanFailure(reason) {
+  return `【全量触发源计数】这一遍没跑成（${reason}）。频次没有全局依据，只能按当前这批笔记粗看；拿不准就在正文里写明拿不准。`;
+}
+
+const SCAN_RANK = { 弱: 0, 中: 1, 强: 2 };
+const SCAN_LABEL_MAX = 20;
+const SCAN_LIST_MAX = 24;
+const SCAN_NOTES_SHOWN = 12;
+
+/** 模型偶尔会包代码块或多说两句：先从原文解析，失败再截第一个 { 到最后一个 } */
+export function parseScanJson(text) {
+  const raw = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '').trim();
+  const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+  const direct = parse(raw);
+  if (direct) return direct;
+  const a = raw.indexOf('{');
+  const b = raw.lastIndexOf('}');
+  return a >= 0 && b > a ? parse(raw.slice(a, b + 1)) : null;
+}
+
+/** 把一批扫描结果并进总表：同名标签合并笔记、取最高强度；编号限定在本批范围内，防止模型算错 */
+export function mergeScanRows(acc, rows, from, to) {
+  if (!Array.isArray(rows)) return;
+  for (const row of rows) {
+    const label = String(row?.label || '').trim().replace(/[。，、；：\s]+$/, '').slice(0, SCAN_LABEL_MAX);
+    if (!label) continue;
+    const strength = SCAN_RANK[row?.strength] === undefined ? '弱' : row.strength;
+    const nums = Array.isArray(row?.notes)
+      ? row.notes.filter((n) => Number.isInteger(n) && n >= from && n <= to)
+      : [];
+    if (!nums.length) continue;
+    const cur = acc.get(label) || { label, strength, notes: new Set(), reaction: '' };
+    nums.forEach((n) => cur.notes.add(n));
+    if (SCAN_RANK[strength] > SCAN_RANK[cur.strength]) cur.strength = strength;
+    const reaction = String(row?.reaction || '').trim().slice(0, 16);
+    if (!cur.reaction && reaction) cur.reaction = reaction;
+    acc.set(label, cur);
+  }
+}
+
+/** 一次扫描调用。JSON 模式在个别模型/版本上不可用，请求失败或输出被替换成空白时，
+ *  退回纯提示词约束再试一次；认证、余额这类错误直接上抛，让上层收手。 */
+async function scanBatch(system, user) {
+  const ask = async (responseFormat) => (await chat({
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+    temperature: 0.1,
+    maxTokens: 6000,
+    ...(responseFormat ? { responseFormat } : {}),
+  })).text;
+
+  let text = '';
+  try {
+    text = await ask({ type: 'json_object' });
+  } catch (e) {
+    if (e instanceof ModelError && (e.kind === 'auth' || e.kind === 'balance' || e.kind === 'nokey')) throw e;
+    text = await ask(null);
+  }
+  let obj = parseScanJson(text);
+  if (!obj) obj = parseScanJson(await ask(null));
+  return obj;
+}
+
+async function scanTriggerCount(notes, { limit, onProgress }) {
+  const batches = planBatches(notes, limit);
+  const acc = new Map();
+  let scanned = 0;
+  let failed = 0;
+
+  for (let i = 0; i < batches.length; i++) {
+    onProgress?.(i + 1, batches.length);
+    const b = batches[i];
+    const slice = notes.slice(b.from, b.to);
+    const known = [...acc.keys()].slice(-40);
+    const system = TRIGGER_SCAN_SYSTEM.replace(
+      '{{KNOWN}}',
+      known.length ? known.map((k) => `「${k}」`).join('、') : '（暂无，这是第一批）',
+    );
+    const user = `以下是第 ${i + 1}/${batches.length} 批笔记，共 ${slice.length} 条。编号只用来定位。\n\n${buildContext(slice, b.from)}`;
+
+    let obj = null;
+    try {
+      obj = await scanBatch(system, user);
+    } catch (e) {
+      // 认证/余额错误没有重试的意义：收手，让后面的生成把真正的错误报出来
+      if (e instanceof ModelError && (e.kind === 'auth' || e.kind === 'balance' || e.kind === 'nokey')) {
+        console.error('[prescan] 中止：%s', e.message);
+        return {
+          text: prescanFailure(e.message),
+          counts: false,
+          meta: { kind: 'trigger-count', ok: false, error: e.message, scanned, total: notes.length },
+        };
+      }
+      // 计数失败不该拖垮整次观察：记下来，正文按数据不足处理
+      console.error('[prescan] 第 %d/%d 批调用失败：%s', i + 1, batches.length, e.message);
+      failed++;
+      continue;
+    }
+
+    if (!obj || !Array.isArray(obj.triggers)) {
+      console.error('[prescan] 第 %d/%d 批没有解析出 triggers', i + 1, batches.length);
+      failed++;
+      continue;
+    }
+    mergeScanRows(acc, obj.triggers, b.from + 1, b.to);
+    scanned += slice.length;
+  }
+
+  // 一批都没扫成和「扫了但没东西」不是一回事，别让正文把失败当成数据不足
+  if (!scanned && batches.length) {
+    return {
+      text: prescanFailure(`${batches.length} 批都没有结果`),
+      counts: false,
+      meta: { kind: 'trigger-count', ok: false, error: 'all batches failed', scanned, total: notes.length, batches: batches.length, failed },
+    };
+  }
+
+  const head = scanned === notes.length
+    ? `【全量触发源计数】另一遍逐条扫过本次范围内全部 ${notes.length} 条笔记，按「触发源 → 出现过它的笔记编号 → 最强反应」计数。`
+    : `【全量触发源计数】另一遍只扫出 ${scanned}/${notes.length} 条笔记（其余没扫成），计数可能偏少。`;
+  const tail = '判断「反复」时以这份计数为准，不要只按当前这一批去数；表里没有的触发源不要当作模式写。笔记编号与正文编号一致，只用来定位，不要写进正文。';
+
+  const items = [...acc.values()]
+    .sort((a, b) => b.notes.size - a.notes.size || SCAN_RANK[b.strength] - SCAN_RANK[a.strength])
+    .slice(0, SCAN_LIST_MAX);
+
+  if (!items.length) {
+    return {
+      text: `${head}\n没有扫出可用的触发源，本轮按数据不足处理。\n${tail}`,
+      counts: false,
+      meta: { kind: 'trigger-count', ok: scanned > 0, scanned, total: notes.length, triggers: 0, batches: batches.length, failed },
+    };
+  }
+
+  const lines = items.map((t) => {
+    const nums = [...t.notes].sort((a, b) => a - b);
+    const shown = nums.slice(0, SCAN_NOTES_SHOWN).join('、');
+    const more = nums.length > SCAN_NOTES_SHOWN ? '…' : '';
+    const reaction = t.reaction ? `｜常见反应：${t.reaction}` : '';
+    return `- ${t.label}｜${nums.length} 条（笔记 ${shown}${more}）｜最强反应：${t.strength}${reaction}`;
+  });
+  const omitted = acc.size > items.length ? `\n（还有 ${acc.size - items.length} 个出现更少的触发源没有列出）` : '';
+
+  return {
+    text: `${head}\n${lines.join('\n')}${omitted}\n${tail}`,
+    counts: true,
+    meta: {
+      kind: 'trigger-count', ok: true, scanned, total: notes.length,
+      triggers: acc.size, listed: items.length, batches: batches.length, failed,
+    },
+  };
+}
+
+async function runPrescan(kind, notes, { limit, onProgress }) {
+  if (kind !== 'trigger-count') {
+    console.error('[prescan] 不认识的预扫类型：%s', kind);
+    return { text: '', counts: false, meta: { kind, ok: false, error: 'unknown kind' } };
+  }
+  try {
+    return await scanTriggerCount(notes, { limit, onProgress });
+  } catch (e) {
+    console.error('[prescan] 失败：%s', e.message);
+    return {
+      text: prescanFailure(e.message),
+      counts: false,
+      meta: { kind, ok: false, error: e.message },
+    };
+  }
+}
+
 /* ---------------- 执行 ---------------- */
 
 /** 导出用的 Markdown：一层薄信息 + 正文，正文本身就是成段的自然语言 */
@@ -299,8 +493,6 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
   const warnings = est.warnings;
   const sameRuns = est.sameRuns;
 
-  const system = `${obs.systemPrompt.replace(/\s+$/, '')}\n\n${PERSON_RULE}${inc.text ? `\n\n${inc.text}` : ''}`;
-
   const reportId = uid();
   db.prepare(`INSERT INTO reports
     (id,observer_id,title,window_label,window_spec,window_start,window_end,focus_tags,
@@ -328,8 +520,21 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
     batches: batches.length,
     warnings,
     incremental: inc.meta,
+    prescan: obs.prescan || null,
     sameRuns,
   });
+
+  // 预扫放在报告壳建好之后：界面先拿到范围信息，再显示「正在数触发源」
+  let prescan = { text: '', counts: false, meta: null };
+  if (obs.prescan) {
+    prescan = await runPrescan(obs.prescan, notes, {
+      limit,
+      onProgress: (batch, total) => onEvent({ type: 'progress', phase: 'prescan', batch, total }),
+    });
+    onEvent({ type: 'progress', phase: 'generate' });
+  }
+
+  const system = `${obs.systemPrompt.replace(/\s+$/, '')}\n\n${PERSON_RULE}${inc.text ? `\n\n${inc.text}` : ''}${prescan.text ? `\n\n${prescan.text}` : ''}`;
 
   let lastUser = '';
   const raws = [];
@@ -341,14 +546,17 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
     const bat = batches[i];
     const slice = notes.slice(bat.from, bat.to);
     const context = buildContext(slice, bat.from);
-    if (multi) onEvent({ type: 'progress', batch: i + 1, total: batches.length });
+    if (multi) onEvent({ type: 'progress', phase: 'batch', batch: i + 1, total: batches.length });
     if (i > 0) onEvent({ type: 'delta', text: '\n\n' });
 
-    // 分批时把「这是第几批、编号范围」写清楚；编号只用来定位，正文里不许出现
+    // 分批时把「这是第几批、编号范围」写清楚；编号只用来定位，正文里不许出现。
+    // 有预扫计数时，频次按计数表说，不再按单批去数。
     const user = multi
       ? `以下是「${win.label}」范围内全部 ${notes.length} 条笔记中的第 ${i + 1}/${batches.length} 批（本批 ${slice.length} 条）。\n`
         + `笔记编号是全篇统一编好的 [${bat.from + 1}]–[${bat.to}]，只帮你定位，正文里不要出现编号。\n`
-        + `只写这一批能支撑的判断，不要替其他批次下结论。按上面的写法写。\n\n${context}`
+        + (prescan.counts
+          ? `「反复」的频次按 system 里的【全量触发源计数】说，不要只按本批去数；链条细节只写这一批能支撑的，不要替其他批次编造。按上面的写法写。\n\n${context}`
+          : `只写这一批能支撑的判断，不要替其他批次下结论。按上面的写法写。\n\n${context}`)
       : `以下是「${win.label}」范围内的 ${notes.length} 条笔记，按时间升序编号（编号只帮你定位，正文里不要出现）。\n按上面的写法写。\n\n${context}`;
     lastUser = user;
 
@@ -395,7 +603,7 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
       meta=?, char_count=?, note_count=?, actual_start=?, actual_end=?
     WHERE id=?`).run(
     status, errMessage, markdown, prose, JSON.stringify(warnings),
-    JSON.stringify({ estTokens, untagged, sameRuns, batches: batches.length, usage }),
+    JSON.stringify({ estTokens, untagged, sameRuns, batches: batches.length, usage, prescan: prescan.meta }),
     chars, notes.length, actual[0], actual[1], reportId,
   );
 
