@@ -520,13 +520,14 @@ export async function runObserver({ observerId, windowSpec, tags = [], untagged 
     batches: batches.length,
     warnings,
     incremental: inc.meta,
-    prescan: obs.prescan || null,
+    prescan: obs.prescan && multi ? obs.prescan : null,
     sameRuns,
   });
 
-  // 预扫放在报告壳建好之后：界面先拿到范围信息，再显示「正在数触发源」
+  // 预扫放在报告壳建好之后：界面先拿到范围信息，再显示「正在数触发源」。
+  // 只有这次分析确实要分批（≥2 批）才跑：单批的模型已经看得到全部笔记，不需要多花一趟。
   let prescan = { text: '', counts: false, meta: null };
-  if (obs.prescan) {
+  if (obs.prescan && multi) {
     prescan = await runPrescan(obs.prescan, notes, {
       limit,
       onProgress: (batch, total) => onEvent({ type: 'progress', phase: 'prescan', batch, total }),
