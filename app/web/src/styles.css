@@ -427,6 +427,22 @@ img { max-width: 100%; }
   color: var(--ink-2);
 }
 .page-hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 4px; }
+/* 从别的页进来的「返回上一层」，钉在页头左上，不占正文 */
+.page-back { margin: 0 0 14px; }
+.page-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 11px/1.5 var(--mono);
+  letter-spacing: 0.1em;
+  color: var(--ink-3);
+  text-decoration: none;
+  padding: 3px 8px 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  transition: border-color 0.14s, color 0.14s, background 0.14s;
+}
+.page-back-link:hover { color: var(--ink); border-color: var(--ash); background: var(--paper-deep); }
 .page-hero-doodle {
   position: absolute;
   right: -2px;
@@ -1981,6 +1997,30 @@ button.chain-toggle:hover { color: var(--ink); background: var(--sheet); }
 
 /* ---------- AI 洞察 ---------- */
 .obs-hero { margin: 0 0 26px; padding-bottom: 22px; border-bottom: 1px solid var(--ash); position: relative; }
+/* 页头第一行：左边是栏目名，右边留一个去历史洞察的口 */
+.obs-hero-top { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.obs-hero-top .obs-kicker { margin-bottom: 0; }
+.obs-archive {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px;
+  border: 1px solid var(--ash);
+  border-radius: 0;
+  background: transparent;
+  font: 11px/1.5 var(--mono);
+  letter-spacing: 0.1em;
+  color: var(--ink-2);
+  text-decoration: none;
+  transition: border-color 0.14s, box-shadow 0.14s, color 0.14s;
+}
+.obs-archive:hover { border-color: var(--ink); color: var(--ink); box-shadow: 2px 2px 0 var(--ash); }
+.obs-archive-cnt { letter-spacing: 0; color: var(--ink-3); }
+.obs-archive-arrow { display: inline-block; transition: transform 0.14s; }
+.obs-archive:hover .obs-archive-arrow { transform: translateX(2px); }
+.obs-archive:hover .obs-archive-cnt { color: var(--ink); }
 .obs-kicker {
   font: 11px/1.4 var(--mono);
   letter-spacing: 0.14em;

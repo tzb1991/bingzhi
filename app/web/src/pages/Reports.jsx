@@ -20,11 +20,15 @@ export default function Reports() {
 
   return (
     <div className="page page-wide">
+      {/* 历史洞察是从 AI 洞察页进来的，回程也放同一条线上，不用回去找侧栏 */}
+      <div className="page-back">
+        <Link to="/observe" className="page-back-link">← AI 洞察</Link>
+      </div>
+
       <PageHero
         kicker="ARCHIVE · 写过的判断"
         title="历史洞察"
         desc={items.length ? `${items.length} 份判断，倒着摊在这里。` : '这里会收着 AI 读完你的笔记之后写下的判断。'}
-        actions={<button className="btn btn-primary" onClick={() => nav('/observe')}>新洞察</button>}
         doodle="star"
       />
 

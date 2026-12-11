@@ -200,12 +200,7 @@ function Sidebar({ open, onClose }) {
               )}
               {insightFresh && <span className="side-live side-live-done" title="刚写好，点开看">写好了</span>}
             </NavLink>
-            <div className="side-group">
-              <NavLink to="/reports" className={({ isActive }) => `side-item side-sub ${isActive ? 'active' : ''}`}>
-                <span>历史洞察</span>
-                <span className="cnt">{boot?.counts?.reports ?? ''}</span>
-              </NavLink>
-            </div>
+            {/* 历史洞察不再占侧栏一行：入口挂在 AI 洞察页右上角，返回也在那边 */}
 
             <NavLink to="/review" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
               <span>回顾</span>

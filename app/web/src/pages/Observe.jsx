@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import {
   attachInsightRun, insightPhaseText, markInsightRunSeen, startInsightRun, useInsightRun,
@@ -195,7 +195,15 @@ export default function Observe() {
   return (
     <div className="page page-wide">
       <div className="obs-hero">
-        <div className="obs-kicker">AI 洞察</div>
+        <div className="obs-hero-top">
+          <div className="obs-kicker">AI 洞察</div>
+          {/* 历史洞察的入口：从侧栏挪到页头右上，跟这一页是同一件事的两半 */}
+          <Link to="/reports" className="obs-archive" title="看看以前写过哪些判断">
+            <span>历史洞察</span>
+            {boot?.counts?.reports ? <span className="obs-archive-cnt">{boot.counts.reports}</span> : null}
+            <span className="obs-archive-arrow" aria-hidden="true">→</span>
+          </Link>
+        </div>
         <h1 className="obs-title">选一个视角，读<em>这段时间</em></h1>
         <p className="obs-sub">它读完这段时间的全部笔记，写一段有组织的判断。不是聊天，也不是摘要。</p>
       </div>
