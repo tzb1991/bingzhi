@@ -115,8 +115,24 @@ img { max-width: 100%; }
   color: var(--ink);
   line-height: 1;
 }
+/* 品牌行右侧的小圆钮：搜索贴着「更多」，两者同一排 */
+.brand-icon {
+  margin-left: auto;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: var(--ink-3);
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.brand-icon:hover { background: var(--paper-deep); border-color: var(--ash); color: var(--ink); }
+.brand-icon.active { background: var(--marigold-soft); border-color: var(--ink); color: var(--ink); }
+
 /* 头像右边的「更多」：平时是个三点，鼠标移入摊开成小菜单 */
-.side-more { position: relative; margin-left: auto; flex: 0 0 auto; }
+.side-more { position: relative; margin-left: 2px; flex: 0 0 auto; }
 .side-more-btn {
   width: 26px;
   height: 26px;
@@ -164,12 +180,12 @@ img { max-width: 100%; }
   font-variant-numeric: tabular-nums;
 }
 
-/* 头像正下方的热敏统计：18 周 × 7 天，刚好铺满侧栏；点开进完整统计 */
+/* 头像正下方的统计块：三个数字 + 18 周 × 7 天，刚好铺满侧栏；点开进完整统计 */
 .side-heat {
   display: block;
   width: calc(100% - 20px);
   margin: 0 10px clamp(6px, 1.2vh, 12px);
-  padding: 7px 9px 9px;
+  padding: 9px 10px 9px;
   border: 1px solid var(--ash);
   border-radius: 0;
   background: var(--sheet);
@@ -178,23 +194,36 @@ img { max-width: 100%; }
   transition: border-color 0.14s, box-shadow 0.14s;
 }
 .side-heat:hover { border-color: var(--ink); box-shadow: 2px 2px 0 var(--ash); }
-.side-heat-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 7px;
-  font: 10px/1.4 var(--mono);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--ink-3);
+
+/* 笔记 / 标签 / 天：数字在上、小字在下，三列等宽，长数字先缩字号再省略 */
+.side-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: clamp(6px, 1vh, 9px);
 }
-.side-heat-meta {
-  margin-left: auto;
-  font: 10.5px/1.4 var(--mono);
-  letter-spacing: 0;
-  text-transform: none;
+.side-stat { display: block; min-width: 0; }
+.side-stat b {
+  display: block;
+  font-size: clamp(16px, 2vh, 20px);
+  line-height: 1.05;
+  font-weight: 500;
+  letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+.side-stat span {
+  display: block;
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--ink-3);
+  letter-spacing: 0.02em;
+}
+
 .side-heat-grid {
   display: grid;
   grid-auto-flow: column;
@@ -280,10 +309,7 @@ img { max-width: 100%; }
   color: var(--ink-3);
   text-transform: uppercase;
 }
-/* 分组标题：笔记是这一组的总名 */
-.side-label-main { padding-top: clamp(10px, 2vh, 22px); }
-
-/* 分组标题右边的小图标（搜索、管理标签） */
+/* 分组标题右边的小图标（管理标签） */
 .side-icon-link {
   margin-left: auto;
   width: 22px;
@@ -298,16 +324,11 @@ img { max-width: 100%; }
 .side-icon-link:hover { background: var(--paper-deep); border-color: var(--ash); color: var(--ink); }
 .side-icon-link.active { background: var(--marigold-soft); border-color: var(--ink); color: var(--ink); }
 
-/* 组内层级：一条虚线把「谁属于谁」画出来，子项不抢主项的位置 */
-.side-group {
-  margin: 0 10px 2px 20px;
-  padding-left: 3px;
-  border-left: 1px dashed var(--ash);
+/* 组内层级：子项比主项小一号、往里缩一格，不抢「全部笔记」的位置 */
+.side-item.side-sub {
+  font-size: 13px;
+  margin-left: 22px;
 }
-.side-group > .side-item { margin: 1px 0 1px 4px; }
-.side-group .side-sub { font-size: 13px; }
-.side-group .side-label { padding: 12px 8px 4px 16px; }
-.side-group > .tag-row { margin: 1px 0 1px 2px; }
 
 .tag-row {
   display: flex;

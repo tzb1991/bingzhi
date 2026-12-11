@@ -5,8 +5,9 @@ import { buildHeat, levelOf } from '../heat.js';
 /** 侧栏放得下多少周：7 行 × 18 列在 236px 宽的侧栏里刚好一屏 */
 const WEEKS = 18;
 
-/** 侧栏顶部的「热敏统计」：近 126 天的热力图，点开进完整统计页。
- *  数据跟统计页同一个接口，只是截取最后 18 周，格子和间距都缩小一号。 */
+/** 侧栏顶部的统计块：三个数字（笔记 / 标签 / 天）+ 近 126 天的热力图，点开进完整统计页。
+ *  数字和格子都来自统计页同一个接口，格子只取最后 18 周。
+ *  原先那行「热敏统计」标题已经去掉——数字自己会说话，不再需要一个总名。 */
 export default function SideHeat({ onOpen, refreshKey = 0 }) {
   const [data, setData] = useState(null);
 
@@ -21,22 +22,31 @@ export default function SideHeat({ onOpen, refreshKey = 0 }) {
     [data],
   );
 
-  const total = useMemo(
-    () => (weeks ? weeks.flat().reduce((s, c) => s + (c?.c || 0), 0) : 0),
-    [weeks],
-  );
+  // 三项按「写得多少」的价值排序：先是记下多少条，再是分出多少个标签，最后是写了多少天
+  const stats = [
+    { key: 'notes', label: '笔记', value: data?.counts?.notes },
+    { key: 'tags', label: '标签', value: data?.counts?.tags },
+    { key: 'days', label: '天', value: data?.activeDays },
+  ];
+
+  const num = (v) => (v == null ? '–' : v);
+  const spoken = stats.map((s) => `${s.label} ${num(s.value)}`).join('，');
 
   return (
     <button
       type="button"
       className="side-heat"
       onClick={onOpen}
-      title="近 126 天写下的笔记，点开看完整统计"
-      aria-label={`热敏统计：近 ${WEEKS * 7} 天 ${total} 条`}
+      title="点开看完整统计"
+      aria-label={`${spoken}，点开看完整统计`}
     >
-      <span className="side-heat-head">
-        <span>热敏统计</span>
-        <span className="side-heat-meta">{weeks ? `${total} 条` : ''}</span>
+      <span className="side-stats">
+        {stats.map((s) => (
+          <span className="side-stat" key={s.key}>
+            <b>{num(s.value)}</b>
+            <span>{s.label}</span>
+          </span>
+        ))}
       </span>
       <span className="side-heat-grid">
         {weeks

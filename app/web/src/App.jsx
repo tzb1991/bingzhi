@@ -181,6 +181,13 @@ function Sidebar({ open, onClose }) {
       <div className="brand">
         <img className="brand-mark" src="/icons/icon-192.png?v=2" alt="冰知" />
         <div className="brand-name">冰知</div>
+        {/* 搜索从「笔记」分组标题上挪到品牌旁边：那行标题已经撤掉 */}
+        <NavLink to="/search" className="brand-icon" title="搜索（⌘K）" aria-label="搜索">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="10.6" cy="10.6" r="6.4" stroke="currentColor" strokeWidth="2" />
+            <path d="m15.4 15.4 4.4 4.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </NavLink>
         <SideMore onPick={onClose} />
         <button className="side-close" onClick={onClose} aria-label="收起菜单">✕</button>
       </div>
@@ -190,6 +197,18 @@ function Sidebar({ open, onClose }) {
           <div className="side-inner" ref={innerRef} onClick={onInnerClick}>
             {/* 头像正下方就是这一年：不点也看得见写没写 */}
             <SideHeat onOpen={() => nav('/stats')} refreshKey={boot?.counts?.notes} />
+
+            {/* 全部笔记提到最上面：进来第一眼就是它，默认也停在它 */}
+            <NavLink to="/" end className={({ isActive }) => `side-item ${isActive && !params.get('tag') && !untagged ? 'active' : ''}`}>
+              <span>全部笔记</span>
+              <span className="cnt">{boot?.counts?.notes ?? ''}</span>
+            </NavLink>
+            {/* 用函数式 className：NavLink 默认会给匹配的链接补一个 active 类，
+                而它只按路径匹配，「未分类」的路径也是 /，会在「全部笔记」时被一起点亮 */}
+            <NavLink to="/?untagged=1" className={() => `side-item side-sub ${untagged ? 'active' : ''}`}>
+              <span>未分类</span>
+              <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
+            </NavLink>
 
             <NavLink to="/observe" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
               <span>AI 洞察</span>
@@ -206,43 +225,21 @@ function Sidebar({ open, onClose }) {
               <span>回顾</span>
             </NavLink>
 
-            {/* 笔记是这一组的总名，下面是它自己的页签；标签可以无限往下分，
-                所以标签那一行只留一个管理图标，把版面还给树本身 */}
-            <div className="side-label side-label-main">
-              笔记
-              <NavLink to="/search" className="side-icon-link" title="搜索（⌘K）" aria-label="搜索">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <circle cx="10.6" cy="10.6" r="6.4" stroke="currentColor" strokeWidth="2" />
-                  <path d="m15.4 15.4 4.4 4.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            {/* 标签自成一段，排在功能项下面；可以无限往下分，
+                所以这一行只留一个管理图标，把版面还给树本身 */}
+            <div className="side-label">
+              标签
+              <NavLink to="/tags" className="side-icon-link" title="管理标签：改名、删除" aria-label="管理标签">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M3 13l.7-3 7.4-7.4a1.1 1.1 0 0 1 1.6 0l1.7 1.7a1.1 1.1 0 0 1 0 1.6L6.9 13.3 3.9 14z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                  <path d="M9.6 3.6 12.4 6.4" stroke="currentColor" strokeWidth="1.5" />
                 </svg>
               </NavLink>
             </div>
-            <div className="side-group">
-              <NavLink to="/" end className={({ isActive }) => `side-item side-sub ${isActive && !params.get('tag') && !untagged ? 'active' : ''}`}>
-                <span>全部笔记</span>
-                <span className="cnt">{boot?.counts?.notes ?? ''}</span>
-              </NavLink>
-              {/* 用函数式 className：NavLink 默认会给匹配的链接补一个 active 类，
-                  而它只按路径匹配，「未分类」的路径也是 /，会在「全部笔记」时被一起点亮 */}
-              <NavLink to="/?untagged=1" className={() => `side-item side-sub ${untagged ? 'active' : ''}`}>
-                <span>未分类</span>
-                <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
-              </NavLink>
-
-              <div className="side-label side-label-in">
-                标签
-                <NavLink to="/tags" className="side-icon-link" title="管理标签：改名、删除" aria-label="管理标签">
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M3 13l.7-3 7.4-7.4a1.1 1.1 0 0 1 1.6 0l1.7 1.7a1.1 1.1 0 0 1 0 1.6L6.9 13.3 3.9 14z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-                    <path d="M9.6 3.6 12.4 6.4" stroke="currentColor" strokeWidth="1.5" />
-                  </svg>
-                </NavLink>
-              </div>
-              {tree.map((n) => (
-                <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
-              ))}
-              {!tree.length && <div className="tag-row" style={{ color: 'var(--ink-3)', cursor: 'default' }}>还没有标签</div>}
-            </div>
+            {tree.map((n) => (
+              <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
+            ))}
+            {!tree.length && <div className="tag-row" style={{ color: 'var(--ink-3)', cursor: 'default' }}>还没有标签</div>}
           </div>
         </div>
         <div className={`side-fade side-fade-top ${edges.top ? 'on' : ''}`} />
