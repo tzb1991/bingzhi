@@ -2250,6 +2250,8 @@ button.chain-toggle:hover { color: var(--ink); background: var(--sheet); }
 .report-notes p:last-child { padding-bottom: 12px; }
 
 /* ---------- 历史洞察 ---------- */
+/* 左右内边距统一 18px，左边多留一格给编号（内容列从 54px 起），
+   标题、摘要、正文、日期都在同一条线上 */
 .insight-item {
   position: relative;
   border: 1px solid var(--ash);
@@ -2261,14 +2263,15 @@ button.chain-toggle:hover { color: var(--ink); background: var(--sheet); }
 }
 .insight-item:nth-child(odd) { transform: rotate(-0.25deg); }
 .insight-item:nth-child(even) { transform: rotate(0.25deg); }
+/* 编号在左，像档案袋的序号；top 让它和标题首行的字面对齐 */
 .insight-item::before {
   content: counter(insight, decimal-leading-zero);
   position: absolute;
-  top: 14px;
-  right: 18px;
-  font: 11px/1 var(--mono);
+  left: 20px;
+  top: 22px;
+  font: 11px/1.6 var(--mono);
   letter-spacing: 0.08em;
-  color: var(--stone);
+  color: var(--ink-3);
   pointer-events: none;
 }
 .insight-item.open { border-color: var(--ink); }
@@ -2281,27 +2284,30 @@ button.chain-toggle:hover { color: var(--ink); background: var(--sheet); }
   flex-wrap: wrap;
   border: 0;
   background: transparent;
-  padding: 16px 56px 6px 18px;
+  padding: 15px 18px 5px 54px;
 }
 .insight-item-title { font-size: 17px; font-weight: 500; color: var(--ink); letter-spacing: -0.02em; flex: 0 0 auto; }
 .insight-item-date { margin-left: auto; font: 11px/1.5 var(--mono); color: var(--ink-3); white-space: nowrap; flex: 0 0 auto; }
-.insight-item-caret { color: var(--ink-3); font-size: 14px; transition: transform 0.15s; }
+.insight-item-caret { color: var(--ink-3); font-size: 14px; line-height: 1; transition: transform 0.15s; }
 .insight-item.open .insight-item-caret { transform: rotate(90deg); }
+/* 缩进用 margin 做：max-height 只量正文，两行裁得干净，不会切半个字；
+   line-clamp 负责在第二行结尾补省略号 */
 .insight-item-excerpt {
-  margin: 0;
-  padding: 4px 18px 16px;
+  margin: 2px 18px 15px 54px;
+  padding: 0;
   font-size: 13px;
   line-height: 1.8;
   color: var(--ink-3);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  max-height: 3.6em;
   overflow: hidden;
 }
-.insight-item-body { padding: 6px 14px 16px; }
-.insight-item-body .insight-result { border: 0; border-radius: 0; padding: 6px 4px 0; background: transparent; max-width: 800px; }
+.insight-item-body { padding: 4px 18px 15px 54px; }
+.insight-item-body .insight-result { border: 0; border-radius: 0; padding: 6px 0 0; background: transparent; max-width: 800px; }
 .insight-item-body .insight-result::before { display: none; }
-.insight-item-more { margin: 12px 0 0 4px; font-size: 12px; }
+.insight-item-more { margin: 12px 0 0; font-size: 12px; }
 
 /* ---------- 设置 / 表单 ---------- */
 .lan-urls { margin-top: 14px; padding: 12px 14px; background: var(--sheet-warm); border: 1px dashed var(--ash); border-radius: 0; }
@@ -2828,10 +2834,7 @@ button.chain-toggle:hover { color: var(--ink); background: var(--sheet); }
 input[type='checkbox'] { accent-color: var(--marigold); }
 input[type='radio'] { accent-color: var(--ink); }
 
-/* 历史洞察的编号放回左边，像档案袋的序号 */
-.insight-item::before { left: 18px; right: auto; top: 19px; }
-.insight-item-head { padding-left: 54px; }
-.insight-item-excerpt { padding-left: 54px; }
+/* 历史洞察的编号与内容列已在基础规则里定好，这里不再单独覆盖 */
 
 .setup-step.done .setup-step-num { font-size: 12px; letter-spacing: 0; }
 
