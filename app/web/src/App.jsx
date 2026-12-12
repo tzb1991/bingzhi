@@ -203,12 +203,6 @@ function Sidebar({ open, onClose }) {
               <span>全部笔记</span>
               <span className="cnt">{boot?.counts?.notes ?? ''}</span>
             </NavLink>
-            {/* 用函数式 className：NavLink 默认会给匹配的链接补一个 active 类，
-                而它只按路径匹配，「未分类」的路径也是 /，会在「全部笔记」时被一起点亮 */}
-            <NavLink to="/?untagged=1" className={() => `side-item side-sub ${untagged ? 'active' : ''}`}>
-              <span>未分类</span>
-              <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
-            </NavLink>
 
             <NavLink to="/observe" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
               <span>AI 洞察</span>
@@ -236,6 +230,15 @@ function Sidebar({ open, onClose }) {
                 </svg>
               </NavLink>
             </div>
+            {/* 未分类本来就是个「没有标签」的伪标签，所以归到标签这组，
+                排在标签树顶上，跟下面每一行同样的排版。
+                用函数式 className：NavLink 默认会给匹配的链接补一个 active 类，
+                而它只按路径匹配，「未分类」的路径也是 /，会在「全部笔记」时被一起点亮 */}
+            <NavLink to="/?untagged=1" className={() => `tag-row ${untagged ? 'active' : ''}`}>
+              <span className="tag-caret" />
+              <span>未分类</span>
+              <span className="cnt">{boot?.counts?.untagged ?? ''}</span>
+            </NavLink>
             {tree.map((n) => (
               <TagNode key={n.path} node={n} level={0} current={currentTag} onPick={pick} />
             ))}

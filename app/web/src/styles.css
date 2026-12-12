@@ -324,11 +324,7 @@ img { max-width: 100%; }
 .side-icon-link:hover { background: var(--paper-deep); border-color: var(--ash); color: var(--ink); }
 .side-icon-link.active { background: var(--marigold-soft); border-color: var(--ink); color: var(--ink); }
 
-/* 组内层级：子项比主项小一号、往里缩一格，不抢「全部笔记」的位置 */
-.side-item.side-sub {
-  font-size: 13px;
-  margin-left: 22px;
-}
+/* 组内层级：已无子项使用 side-sub，规则随「未分类」移入标签分组一并删除 */
 
 .tag-row {
   display: flex;
