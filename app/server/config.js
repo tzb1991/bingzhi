@@ -4,7 +4,11 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 export const APP_ROOT = path.resolve(here, '..');
-export const DATA_DIR = path.join(APP_ROOT, 'data');
+// 默认数据就在 app/data/；BINGZHI_DATA_DIR 用来把库和图片放到别处
+// （Docker 挂卷、或者拿一份隔离的库跑测试）
+export const DATA_DIR = process.env.BINGZHI_DATA_DIR
+  ? path.resolve(process.env.BINGZHI_DATA_DIR)
+  : path.join(APP_ROOT, 'data');
 export const IMAGE_DIR = path.join(DATA_DIR, 'images');
 export const DB_PATH = path.join(DATA_DIR, 'bingzhi.db');
 export const WEB_DIST = path.join(APP_ROOT, 'web', 'dist');

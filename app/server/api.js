@@ -14,6 +14,10 @@ import { listObservers, translateNote, scopeOf, fetchNotes, resolveWindow } from
 import { startObserverRun, streamRun, listRuns, getRun } from './runs.js';
 import { indexNote, summarize } from './signals.js';
 import { testConnection } from './deepseek.js';
+import {
+  hasPassword, issueSession, clearSession, verifyPassword,
+  setPassword, clearPassword, loginBlocked, noteLoginFailure, noteLoginSuccess,
+} from './auth.js';
 
 /* ---------- 小工具 ---------- */
 
@@ -623,6 +627,39 @@ export async function handleApi(req, res, url) {
   const method = req.method;
   const m = (re) => p.match(re);
 
+  /* --- 登录与访问密码 ---
+     这三个接口在 index.js 的门禁里被单独放行：没密码时只可能来自本机，
+     有密码时 login 仍然必须能进（不然永远登不上）。 */
+  if (p === '/login' && method === 'POST') {
+    const ip = req.socket?.remoteAddress || 'unknown';
+    const wait = loginBlocked(ip);
+    if (wait > 0) throw new HttpError(429, `尝试次数太多，${Math.max(1, Math.ceil(wait / 60))} 分钟后再试`);
+    const body = await readJson(req);
+    if (!(await verifyPassword(body.password))) {
+      noteLoginFailure(ip);
+      throw new HttpError(401, '密码不对');
+    }
+    noteLoginSuccess(ip);
+    issueSession(req, res);
+    return json(res, { ok: true });
+  }
+  if (p === '/logout' && method === 'POST') {
+    clearSession(res);
+    return json(res, { ok: true });
+  }
+  if (p === '/auth/password' && method === 'POST') {
+    const body = await readJson(req);
+    await setPassword(body.password);
+    // 刚设完密码就直接给一个会话：否则下一次请求立刻 401，白输一遍
+    issueSession(req, res);
+    return json(res, { ok: true, hasPassword: true });
+  }
+  if (p === '/auth/password' && method === 'DELETE') {
+    clearPassword();
+    clearSession(res);
+    return json(res, { ok: true, hasPassword: false });
+  }
+
   /* --- bootstrap --- */
   if (p === '/bootstrap' && method === 'GET') {
     const c = counts();
@@ -636,7 +673,7 @@ export async function handleApi(req, res, url) {
       modelConfigured: hasKey,
       firstRun: !hasKey && c.notes === 0,
       needsImport: c.notes === 0,
-      lanAccess: getSetting('lan_access') === '1',
+      hasPassword: hasPassword(),
       trashDays: TRASH_DAYS,
       observers: listObservers().filter((o) => o.ready),
     });
@@ -924,7 +961,7 @@ export async function handleApi(req, res, url) {
       hasKey: !!apiKey(),
       keyMasked: apiKey() ? apiKey().slice(0, 6) + '••••' + apiKey().slice(-4) : '',
       model: modelName(),
-      lanAccess: s.lan_access === '1',
+      hasPassword: hasPassword(),
       // 手机上直接照着输的地址，省得自己在电脑上翻 IP
       lanUrls: (() => {
         const out = [];
@@ -944,8 +981,7 @@ export async function handleApi(req, res, url) {
     const body = await readJson(req);
     if (body.apiKey !== undefined) setSetting('deepseek_api_key', String(body.apiKey).trim());
     if (body.model) setSetting('model', body.model);
-    if (body.lanAccess !== undefined) setSetting('lan_access', body.lanAccess ? '1' : '0');
-    // 局域网开关逐请求现判，改完立刻生效，不用重启
+    // 访问密码不走这里：它要哈希、要发会话，单独走 /auth/password
     return json(res, { ok: true });
   }
   if (p === '/settings/test' && method === 'POST') {

@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PORT, WEB_DIST, IMAGE_DIR, PRODUCT_NAME } from './config.js';
-import db, { getSetting, counts, purgeOldTrash, cleanupOrphanReports, seedFromPrototype } from './db.js';
+import db, { counts, purgeOldTrash, cleanupOrphanReports, seedFromPrototype } from './db.js';
 import { handleApi, HttpError } from './api.js';
+import { hasPassword, hasSession, isLoopback, seedPasswordFromEnv } from './auth.js';
 import { backupOnceDaily } from './backup.js';
 import { log, logPath } from './log.js';
 import { ensureIndexed } from './signals.js';
@@ -51,6 +52,10 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
 if (seedFromPrototype()) log.info('已沿用 prototype/config.json 里的 DeepSeek Key');
+
+// Docker / systemd 冷启动时可以用 BINGZHI_PASSWORD 设一次密码，
+// 设过就跳过——改密码仍然走设置页或 server/set-password.js
+if (await seedPasswordFromEnv()) log.info('已按 BINGZHI_PASSWORD 设置访问密码');
 
 // 信号索引：老库、导入后补一次；之后随笔记增改增量维护
 try {
@@ -108,7 +113,7 @@ function serveFile(req, res, filePath) {
   res.end(buf);
 }
 
-function health(res) {
+function health(req, res) {
   let dbOk = true;
   let notes = 0;
   try {
@@ -118,15 +123,20 @@ function health(res) {
     dbOk = false;
     log.error('健康检查读库失败', e);
   }
-  const body = JSON.stringify({
+  const payload = {
     ok: dbOk,
     product: PRODUCT_NAME,
-    pid: process.pid,
-    node: process.version,
     uptime: Math.round(process.uptime()),
-    notes,
-    log: logPath(),
-  });
+  };
+  // 库内条数和日志路径只给本机看：对公网探活没有用，
+  // 但会泄露「这台机器上有多少篇日记、文件放在哪」
+  if (isLoopback(req)) {
+    payload.pid = process.pid;
+    payload.node = process.version;
+    payload.notes = notes;
+    payload.log = logPath();
+  }
+  const body = JSON.stringify(payload);
   res.writeHead(dbOk ? 200 : 503, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -134,35 +144,46 @@ function health(res) {
   res.end(body);
 }
 
-/* 局域网开关改成「每次请求现判」，而不是启动时决定听哪个地址。
-   这样设置页一打开开关，手机立刻就能进，不用重启服务。
-   服务始终监听 0.0.0.0，但非本机来源在开关关闭时一律 403 —— 安全级别不变。 */
-const isLocalAddress = (addr = '') =>
-  addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1' || addr === 'localhost';
+/* 访问控制只有两档，逐请求现判，改完设置立刻生效、不用重启：
+   没设密码 → 只允许本机；
+   设了密码 → 所有来源（含本机）都要登录。 */
+function denyPage(res, title, lines) {
+  res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(`<pre style="font:14px/1.8 -apple-system,sans-serif;padding:40px">
+${title}
 
-let lanCache = { value: false, at: 0 };
-function lanAllowed() {
-  if (Date.now() - lanCache.at < 1000) return lanCache.value;
-  let value = false;
-  try { value = getSetting('lan_access') === '1'; } catch { value = false; }
-  lanCache = { value, at: Date.now() };
-  return value;
+${lines.join('\n')}</pre>`);
 }
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
   try {
-    // 守护脚本用它判断「起来了没有」，不碰数据库以外的任何东西
-    if (url.pathname === '/api/health') return health(res);
+    // 守护脚本用它判断「起来了没有」。公网只回 ok 与运行时长
+    if (url.pathname === '/api/health') return health(req, res);
 
-    if (!isLocalAddress(req.socket.remoteAddress) && !lanAllowed()) {
-      res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`<pre style="font:14px/1.8 -apple-system,sans-serif;padding:40px">
-局域网访问没有打开。
+    // 登录 / 登出要在门禁之前放行，否则设了密码就永远进不去
+    const isAuthRoute = url.pathname === '/api/login' || url.pathname === '/api/logout';
 
-在电脑上的「设置」里打开「局域网访问」，手机就能连了。</pre>`);
-      return;
+    if (!hasPassword()) {
+      // 一个密码都没设时，只允许本机——这是唯一安全的选择
+      if (!isLoopback(req)) {
+        return denyPage(res, '还没有设置访问密码。', [
+          '在运行冰知的那台电脑上打开「设置 → 访问」，设一个密码，',
+          '手机和别的电脑就能连了。',
+          '',
+          '手边没有浏览器（比如这是一台服务器）：',
+          '  cd app && node server/set-password.js',
+        ]);
+      }
+    } else if (!isAuthRoute && !hasSession(req)) {
+      // 设了密码：接口一律 401，前端据此跳登录页；静态资源照发，
+      // 否则登录页自己都加载不出来
+      if (url.pathname.startsWith('/api/')) {
+        res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: '需要登录', auth: true }));
+        return;
+      }
     }
 
     // 图片
@@ -237,8 +258,8 @@ server.on('clientError', (err, socket) => {
 server.requestTimeout = 0;
 server.headersTimeout = 60_000;
 
-// 始终监听全部网卡：局域网能不能进由上面的 lanAllowed() 逐请求判定，
-// 开关一改立即生效，不需要重启。
+// 始终监听全部网卡：谁能进由上面的鉴权逐请求判定，
+// 设了密码改完立即生效，不需要重启。
 const host = '0.0.0.0';
 
 // 回收站 30 天自动清理
@@ -274,19 +295,20 @@ server.on('error', (e) => {
 server.listen(PORT, host, () => {
   const c = counts();
   const line = '─'.repeat(46);
-  log.info(`服务启动 pid=${process.pid} node=${process.version} 端口=${PORT} 局域网=${lanAllowed() ? '开' : '关'}`);
+  log.info(`服务启动 pid=${process.pid} node=${process.version} 端口=${PORT} 访问=${hasPassword() ? '密码' : '仅本机'}`);
   console.log(`\n${line}`);
   console.log(`  ${PRODUCT_NAME} 已启动`);
   console.log(`  本机打开：http://127.0.0.1:${PORT}`);
-  if (lanAllowed()) {
+  if (hasPassword()) {
     const nets = os.networkInterfaces();
     for (const list of Object.values(nets)) {
       for (const n of list || []) {
-        if (n.family === 'IPv4' && !n.internal) console.log(`  手机同一 WiFi：http://${n.address}:${PORT}`);
+        if (n.family === 'IPv4' && !n.internal) console.log(`  同一 WiFi：http://${n.address}:${PORT}`);
       }
     }
+    console.log(`  手机访问：已设密码，任意网络都能打开（外网需 Tailscale 或公网地址）`);
   } else {
-    console.log(`  手机访问：未开启（设置里打开「局域网访问」，立刻生效）`);
+    console.log(`  手机访问：未开启（「设置 → 访问」里设一个密码，立刻生效）`);
   }
   console.log(`  库内：${c.notes} 条笔记 / ${c.chars.toLocaleString()} 字 / ${c.reports} 份报告`);
   console.log(`  日志：${logPath()}`);

@@ -16,6 +16,7 @@ import ImportPage from './pages/ImportPage.jsx';
 import Trash from './pages/Trash.jsx';
 import Settings from './pages/Settings.jsx';
 import Setup from './pages/Setup.jsx';
+import Login from './pages/Login.jsx';
 
 const AppCtx = createContext({
   boot: null, refresh: () => {}, bootError: null, tagsVersion: 0, bumpTags: () => {},
@@ -285,6 +286,7 @@ export default function App() {
   const triesRef = useRef(0);
   const loc = useLocation();
   const nav = useNavigate();
+  const isLogin = loc.pathname === '/login';
 
   // 标签增删后让侧栏/输入框重新取一次；笔记数不一定变，不能只靠 boot.counts.notes
   const bumpTags = useCallback(() => setTagsVersion((v) => v + 1), []);
@@ -317,6 +319,7 @@ export default function App() {
   // 首屏：服务可能正在重启（守护进程拉起要一两秒），自动重试几次，
   // 别让人第一次看到的就是「连不上」。
   useEffect(() => {
+    if (isLogin) return undefined;
     let alive = true;
     const tick = async () => {
       try {
@@ -331,13 +334,16 @@ export default function App() {
     };
     tick();
     return () => { alive = false; };
-  }, []);
+  }, [isLogin]);
 
   // 刷新页面后如果还有洞察在生成，先把流接回来：侧栏能显示进度，
   // 之后点进观察台也是同一份，不用重新跑。
   useEffect(() => {
     if (boot) attachInsightRun();
   }, [boot]);
+
+  // 登录页是独立一屏：没有侧栏、不取 bootstrap（那会立刻 401 再跳回来）
+  if (isLogin) return <Login />;
 
   return (
     <ToastHost>

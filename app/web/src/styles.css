@@ -2938,3 +2938,81 @@ html, body { overflow: hidden; }
   .search-range button { font-size: 11px; padding: 5px 7px; }
   .search-range { gap: 1px; }
 }
+
+/* ---------- 登录页 ----------
+   独立一屏：没有侧栏。纸底正中一张纸片，一个输入框一个按钮。 */
+.login-wrap {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--paper);
+}
+.login-card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--sheet);
+  border: 1.5px solid var(--ink);
+  box-shadow: var(--shadow);
+  padding: 26px 24px 20px;
+}
+.login-kicker {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--ink-3);
+  margin-bottom: 6px;
+}
+.login-title {
+  font-size: 30px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  margin: 0 0 8px;
+}
+.login-sub {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-3);
+  margin: 0 0 18px;
+}
+.login-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--pill);
+  background: var(--paper);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  outline: none;
+}
+.login-input:focus { background: #fff; }
+.login-input:disabled { opacity: 0.6; }
+.login-btn {
+  width: 100%;
+  margin-top: 12px;
+  justify-content: center;
+}
+.login-err {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-radius: var(--pill);
+  padding: 6px 12px;
+}
+.login-hint {
+  margin: 16px 0 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--ink-3);
+}
+.login-hint code {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--paper-deep);
+  padding: 1px 5px;
+  border-radius: 3px;
+}

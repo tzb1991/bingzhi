@@ -10,6 +10,9 @@ fs.mkdirSync(IMAGE_DIR, { recursive: true });
 export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL');
 db.exec('PRAGMA foreign_keys = ON');
+// 多设备同时访问同一份库时（手机在写、电脑在读），写锁等待 5 秒再报错，
+// 而不是立刻抛 SQLITE_BUSY。单用户并发极低，5 秒足够错开。
+db.exec('PRAGMA busy_timeout = 5000');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS notes (

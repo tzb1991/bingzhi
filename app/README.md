@@ -27,9 +27,10 @@ cd app
 
 界面已适配窄屏（≤ 820px 左侧菜单变抽屉），并带 PWA 配置，可以「添加到主屏幕」全屏运行。
 
-1. 电脑上「设置 → 手机访问」勾选允许局域网访问（**立刻生效，不用重启**）
-2. 设置页会显示手机要输的地址，如 `http://192.168.2.37:8787`
-3. 手机浏览器打开 → 分享 → 添加到主屏幕
+1. 先在「设置 → 访问」设一个访问密码（没设密码时只允许本机；设了之后所有来源都要登录）
+2. 同一 WiFi：设置页会显示手机要输的地址，如 `http://192.168.2.37:8787`
+3. 不同网络：电脑和手机各装一次 Tailscale，或者把服务放到一台常开的机器上
+4. 手机浏览器打开 → 分享 → 添加到主屏幕
 
 命令行也可以：
 
@@ -55,6 +56,7 @@ app/
 ├── server/                 后端（纯 node:http + node:sqlite，无框架无依赖）
 │   ├── index.js            入口：静态资源 + API + 图片
 │   ├── api.js              全部接口路由
+│   ├── auth.js             访问密码与会话 Cookie（scrypt 哈希、HMAC 签名、登录限流）
 │   ├── db.js               建表、设置、标签统计、回收站清理
 │   ├── flomo.js            flomo 导出包解析与导入（含幂等去重、批次回滚）
 │   ├── observers.js        观察器引擎：上下文组装 / 增量指令 / 正文清洗 / 落库
@@ -63,6 +65,7 @@ app/
 │   ├── deepseek.js         DeepSeek 调用（流式 + 一次性 + 连通性/余额）
 │   ├── text.js             标签解析与正文清洗
 │   ├── import-cli.js       命令行导入，不开界面也能建库
+│   ├── set-password.js     忘密码 / 没有浏览器时改密码或关掉密码
 │   ├── backup.js           每日备份到项目根下 备份/（启动时 + 每 6 小时检查，保留 7 天）
 │   └── dev.js              开发模式（同时起前后端）
 ├── observers/              观察器配置（加一份 json 就多一个视角）
@@ -87,7 +90,7 @@ app/
 │       ├── draft-history.js 编辑快照（IndexedDB，单篇 20 版，7 天过期）
 │       ├── ui.jsx          toast / 抽屉 / 页头 / 手绘装饰 / 行内 markdown / 富文本白名单
 │       ├── components/InsightResult.jsx  洞察正文：观察台、历史、单份报告共用这一个
-│       └── pages/          Stream / Search / Review / Stats / Tags / Observe / Report / Reports / ImportPage / Trash / Settings / Setup
+│       └── pages/          Login / Stream / Search / Review / Stats / Tags / Observe / Report / Reports / ImportPage / Trash / Settings / Setup
 └── data/                   运行时数据（不是代码）
     ├── bingzhi.db          SQLite 库
     └── images/<noteId>/    图片按笔记分目录
@@ -201,6 +204,23 @@ app/
 | 列表符号落在正文前（标签之后），连点循环换符号 | 无序 `-` → `·` → 取消，有序 `1.` → `a.` → 取消；第三下取消是唯一的退出口 |
 | 保存时清掉每行行尾的空格 / 制表符 / 全角空格 | 行尾空白一个像素都不显示，却会让光标看着「飘」在字外面；行首缩进与行内空格不动 |
 | 抽标签逐行处理 | 全局替换会连行首标签前的换行一起吃掉，那一行就黏到上一行去了 |
+| 没设密码时只允许本机 | 一个密码都没有时的「局域网可访问」，等于把日记公开给同网段所有人 |
+
+## 访问控制
+
+只有两档，没有第三档：
+
+| 状态 | 谁能进 |
+| --- | --- |
+| 没设密码 | 只有本机（loopback） |
+| 设了密码 | 所有来源（含本机）都要登录，Cookie 30 天 |
+
+- **鉴权只能用 Cookie**：洞察走 `EventSource`（`web/src/api.js`），它不支持自定义请求头；换成 Bearer Token 会让「开始分析」和「重连接回」直接 401
+- 密码用 scrypt 哈希存 `settings.access_password`，会话用 `settings.session_secret` 做 HMAC 签名，两者都在本地库里
+- 登录失败限流：同一来源 15 分钟最多 5 次
+- **不靠 `remoteAddress` 判断可信来源**：挂上反向代理（Caddy / Tailscale）后它全是代理 IP。要判断 HTTPS 只看 `X-Forwarded-Proto`
+- 改密码 / 关密码立刻生效、不用重启：每个请求现读设置
+- 逃生口：`node server/set-password.js [--clear]`，服务在跑也能用
 
 ## 已知边界
 
@@ -209,4 +229,4 @@ app/
 - 一次读不完会分批读完再合成一份；范围特别大时，时间和费用会明显上升。配置了预扫的视角在分批时会再多一趟全量扫描（多一组调用，费用大约与生成持平）；一批读得完则不跑。
 - 跨期对比（"我变了吗"）只有 prototype 里的实验实现，v1 未接界面。
 - 链接抓取是后台补标题摘要，抓不到就保持纯文本，不算失败。
-- 单用户本地应用，没有账号体系，默认只监听本机。
+- 单用户应用：只有一个访问密码，没有账号体系；PC 和手机连同一份库，不做多端同步。

@@ -1,6 +1,6 @@
 const base = '/api';
 
-async function req(path, { method = 'GET', body } = {}) {
+async function req(path, { method = 'GET', body, redirectOnAuth = true } = {}) {
   let r;
   try {
     r = await fetch(base + path, {
@@ -16,6 +16,14 @@ async function req(path, { method = 'GET', body } = {}) {
   const text = await r.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+  // 会话过期或被清掉：整页跳登录，别让每个页面自己处理一遍。
+  // 登录接口本身要传 redirectOnAuth:false，否则密码输错会把自己跳走。
+  if (r.status === 401 && redirectOnAuth) {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+      window.location.replace('/login');
+    }
+    throw new Error('需要登录');
+  }
   if (!r.ok) {
     const hint = r.status === 502 || r.status === 504 ? '（服务正在重启，稍等一下再试）' : '';
     throw new Error((data?.error || `请求失败（${r.status}）`) + hint);
@@ -75,6 +83,11 @@ export const api = {
   settings: () => req('/settings'),
   saveSettings: (body) => req('/settings', { method: 'PUT', body }),
   testKey: (apiKey) => req('/settings/test', { method: 'POST', body: { apiKey } }),
+
+  login: (password) => req('/login', { method: 'POST', body: { password }, redirectOnAuth: false }),
+  logout: () => req('/logout', { method: 'POST' }),
+  setPassword: (password) => req('/auth/password', { method: 'POST', body: { password } }),
+  clearPassword: () => req('/auth/password', { method: 'DELETE' }),
 };
 
 /** 观察器流式生成：EventSource，返回 close() */

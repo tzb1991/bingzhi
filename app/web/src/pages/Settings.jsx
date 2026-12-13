@@ -7,14 +7,16 @@ export default function Settings() {
   const [s, setS] = useState(null);
   const [key, setKey] = useState('');
   const [model, setModel] = useState('deepseek-chat');
-  const [lan, setLan] = useState(false);
+  const [pwInput, setPwInput] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [showPwForm, setShowPwForm] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState(null);
   const toast = useToast();
   const { refresh } = useApp();
 
   useEffect(() => {
-    api.settings().then((d) => { setS(d); setModel(d.model); setLan(d.lanAccess); });
+    api.settings().then((d) => { setS(d); setModel(d.model); });
   }, []);
 
   const save = async (patch) => {
@@ -25,6 +27,34 @@ export default function Settings() {
     refresh();
   };
 
+  const savePassword = async () => {
+    const v = pwInput.trim();
+    if (v.length < 6) { toast('密码至少 6 位'); return; }
+    setPwBusy(true);
+    try {
+      await api.setPassword(v);
+      setPwInput('');
+      setShowPwForm(false);
+      toast('访问密码已设置');
+      setS(await api.settings());
+    } catch (e) { toast(e.message); } finally { setPwBusy(false); }
+  };
+
+  const disablePassword = async () => {
+    if (!window.confirm('关掉密码后，只有运行冰知的这台电脑能打开。确定吗？')) return;
+    setPwBusy(true);
+    try {
+      await api.clearPassword();
+      toast('已关闭访问密码');
+      setS(await api.settings());
+    } catch (e) { toast(e.message); } finally { setPwBusy(false); }
+  };
+
+  const logout = async () => {
+    try { await api.logout(); } catch { /* 已经失效也无所谓 */ }
+    window.location.replace('/login');
+  };
+
   if (!s) return <div className="page empty">载入中…</div>;
 
   return (
@@ -32,7 +62,7 @@ export default function Settings() {
       <PageHero
         kicker="SETTINGS · 调一调"
         title="设置"
-        desc="Key、模型、手机访问和数据都在这张桌子上。改动即时生效，不用重启。"
+        desc="Key、模型、访问和数据都在这张桌子上。改动即时生效，不用重启。"
         doodle="asterisk"
       />
 
@@ -81,25 +111,67 @@ export default function Settings() {
         </div>
       </div>
 
-      <div className="section-label" style={{ marginTop: 22 }}><b>03</b><span>手机访问</span></div>
+      <div className="section-label" style={{ marginTop: 22 }}><b>03</b><span>访问</span></div>
       <div className="card" style={{ marginBottom: 16 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
-          <input
-            type="checkbox"
-            checked={lan}
-            onChange={(e) => { setLan(e.target.checked); save({ lanAccess: e.target.checked }); }}
-          />
-          允许同一 WiFi 下的手机打开
-        </label>
-        <div className="form-hint">
-          打开后立刻生效，不用重启。关掉时只有这台电脑能访问。
-        </div>
-        {lan && s.lanUrls?.length > 0 && (
+        {s.hasPassword ? (
+          <>
+            <div className="settings-row" style={{ alignItems: 'flex-start' }}>
+              <div style={{ flex: 1, minWidth: 220 }}>
+                <b style={{ fontSize: 13.5 }}>已开启访问密码</b>
+                <div className="form-hint" style={{ margin: '4px 0 0' }}>
+                  手机和别的电脑在任意网络下打开，都会先要求输入密码；这台设备 30 天内不用再输。
+                </div>
+              </div>
+              <button className="btn" onClick={() => setShowPwForm((v) => !v)}>修改密码</button>
+              <button className="btn" onClick={disablePassword} disabled={pwBusy}>关闭密码</button>
+              <button className="btn" onClick={logout}>退出登录</button>
+            </div>
+            {showPwForm && (
+              <div className="settings-row" style={{ marginTop: 12 }}>
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="新密码（至少 6 位）"
+                  value={pwInput}
+                  autoComplete="new-password"
+                  onChange={(e) => setPwInput(e.target.value)}
+                />
+                <button className="btn btn-primary" onClick={savePassword} disabled={pwBusy || !pwInput.trim()}>保存</button>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <div style={{ marginBottom: 10 }}>
+              <b style={{ fontSize: 13.5 }}>还没设访问密码</b>
+              <div className="form-hint" style={{ margin: '4px 0 0' }}>
+                没设密码时只有这台电脑能打开。设一个密码，手机和别的电脑就能连了——这是手机访问的前提。
+              </div>
+            </div>
+            <div className="settings-row">
+              <input
+                className="input"
+                type="password"
+                placeholder="访问密码（至少 6 位）"
+                value={pwInput}
+                autoComplete="new-password"
+                onChange={(e) => setPwInput(e.target.value)}
+              />
+              <button className="btn btn-primary" onClick={savePassword} disabled={pwBusy || !pwInput.trim()}>设置密码</button>
+            </div>
+          </>
+        )}
+        {s.lanUrls?.length > 0 && (
           <div className="lan-urls">
-            <div className="lan-urls-label">手机浏览器里输入：</div>
+            <div className="lan-urls-label">
+              {s.hasPassword ? '同一 WiFi 下可以直接打开：' : '同一 WiFi 下的地址（设了密码才能用）：'}
+            </div>
             {s.lanUrls.map((u) => (
               <div key={u} className="lan-url">{u}</div>
             ))}
+            <div className="form-hint" style={{ margin: '8px 0 0' }}>
+              不在同一个 WiFi：电脑和手机各装一次 Tailscale 并登录同一账号，用它给的地址打开。
+            </div>
           </div>
         )}
       </div>
