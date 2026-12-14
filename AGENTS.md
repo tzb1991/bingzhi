@@ -13,7 +13,8 @@
 - 测试：**暂无自动化测试**。CI 做三件事：后端 `node --check` 全量语法检查、`npm run build`、启动后请求 `/api/bootstrap` 冒烟
 - 命令行导入：`cd app && node server/import-cli.js <flomo 导出包目录>`
 - 备份：启动时 + 常驻每 6 小时检查，每天最多一份，快照到项目根下 `备份/`（保留 7 天）；`BINGZHI_BACKUP_DIR` 可改位置，`BINGZHI_NO_BACKUP=1` 可关闭
-- 公开面：对外只公开 `app/` 与根目录的 README / LICENSE / AGENTS.md / CHANGELOG；产品文档、实验内核、真实语料、运行时数据与密钥由根 `.gitignore` 排除，**不得入库**
+- 公开面：对外只公开 `app/`、`scripts/`、根目录启动脚本与 `启动冰知.app/`、`.github/`，以及根目录的 README / LICENSE / AGENTS.md / CHANGELOG；产品文档、市场研究、实验内核、真实语料、运行时数据与密钥由根 `.gitignore` 排除，**不得入库**
+- 推送到公开仓库前先跑 `./scripts/check-public.sh`：查已跟踪文件里的私人数据、密钥、本机路径、超大文件与历史记录，不通过就不要 push
 
 ## 从零开始（模块索引为空时）
 1. 检查项目仓库状态，未初始化先`git init`。
