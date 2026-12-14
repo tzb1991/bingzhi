@@ -35,6 +35,9 @@ jobs:
       - name: 构建前端
         run: npm run build
 
+      - name: 测试
+        run: npm test
+
       - name: 冒烟（启动后请求 /api/bootstrap）
         run: |
           node server/index.js &

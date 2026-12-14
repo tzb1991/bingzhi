@@ -9,6 +9,7 @@
 - 新增 `npm run demo`：在 `app/.demo/` 生成 47 条示例笔记 + 1 份示例洞察，跑在 8788 端口；和真实笔记库完全隔离，不配 API Key 也能看到界面和一份洞察长什么样
 - 新增 Docker 运行镜像与 `docker-compose.yml`：`BINGZHI_PASSWORD='你的密码' docker compose up -d`，数据挂在 `./data`
 - 变更 镜像运行层不带 `node_modules`：后端零依赖，只拷 `server/`、`observers/` 和构建好的 `web/dist/`
+- 新增 `npm test`：19 个回归测试，覆盖「全部时间」的实际覆盖期、标签聚焦后的覆盖、空范围不调模型直接 `no_notes`、正文清洗、观察器提示词的核心硬规则、访问密码与会话 Cookie、登录限流；CI 增加测试步骤
 
 ## 2026-12-13
 

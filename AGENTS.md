@@ -10,7 +10,7 @@
 - 构建：`cd app && npm run build`（产物 `app/web/dist`，被后端静态托管）
 - 运行：`cd app && npm start` → http://127.0.0.1:8787；macOS 可双击根目录 `启动冰知.app`（等价于构建 + 起服务 + 开浏览器，退出 App 即停止，日志 `/tmp/bingzhi-app.log`）
 - 开发：`cd app && npm run dev`（后端 8787 + vite 5173 代理 /api）
-- 测试：**暂无自动化测试**。CI 做三件事：后端 `node --check` 全量语法检查、`npm run build`、启动后请求 `/api/bootstrap` 冒烟
+- 测试：`npm test`（`node --test`，零依赖；用例在 `server/*.test.js`，各自用临时数据目录，不碰 `app/data`）。CI：后端 `node --check` 全量语法检查、`npm run build`、`npm test`、启动后请求 `/api/bootstrap` 冒烟
 - 命令行导入：`cd app && node server/import-cli.js <flomo 导出包目录>`
 - 备份：启动时 + 常驻每 6 小时检查，每天最多一份，快照到项目根下 `备份/`（保留 7 天）；`BINGZHI_BACKUP_DIR` 可改位置，`BINGZHI_NO_BACKUP=1` 可关闭
 - 公开面：对外只公开 `app/`、`scripts/`、根目录启动脚本与 `启动冰知.app/`、`.github/`，以及根目录的 README / LICENSE / AGENTS.md / CHANGELOG；产品文档、市场研究、实验内核、真实语料、运行时数据与密钥由根 `.gitignore` 排除，**不得入库**

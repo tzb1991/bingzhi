@@ -51,6 +51,8 @@ Docker：在项目根目录 `BINGZHI_PASSWORD='你的密码' docker compose up -
 npm run dev       # 后端 8787 + vite 5173（5173 已代理 /api）
 ```
 
+测试：`npm test`（`node:test`，零依赖；用例在 `server/*.test.js`，各自用临时数据目录，不会碰 `app/data`）。
+
 需要 Node ≥ 22.5（用了内置的 `node:sqlite`，所以后端零依赖）。
 
 ## 目录
