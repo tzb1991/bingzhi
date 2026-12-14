@@ -1,0 +1,11 @@
+{
+  "id": "your-observer-id",
+  "category": "决策",
+  "name": "视角名",
+  "oneLiner": "一句话说清这个视角看什么",
+  "enabled": false,
+  "defaultWindow": "90d",
+  "maxChars": 80000,
+  "temperature": 0.3,
+  "systemPrompt": "把提示词写在这里。必须守住 observers/README.md 里的五条规则：不摘抄原文、数据不足要说、不给空泛鼓励、不输出 Markdown、400–700 字且开头给总判断。\n\n写之前先读一遍 decision-dilemma.json —— 它是这个项目里写得最完整的一份。"
+}

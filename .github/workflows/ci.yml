@@ -35,6 +35,9 @@ jobs:
       - name: 构建前端
         run: npm run build
 
+      - name: 校验观察器配置
+        run: npm run check:observers
+
       - name: 测试
         run: npm test
 

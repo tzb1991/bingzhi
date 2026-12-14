@@ -10,6 +10,10 @@
 - 新增 Docker 运行镜像与 `docker-compose.yml`：`BINGZHI_PASSWORD='你的密码' docker compose up -d`，数据挂在 `./data`
 - 变更 镜像运行层不带 `node_modules`：后端零依赖，只拷 `server/`、`observers/` 和构建好的 `web/dist/`
 - 新增 `npm test`：19 个回归测试，覆盖「全部时间」的实际覆盖期、标签聚焦后的覆盖、空范围不调模型直接 `no_notes`、正文清洗、观察器提示词的核心硬规则、访问密码与会话 Cookie、登录限流；CI 增加测试步骤
+- 新增 `npm run check:observers`：校验 registry 字段、id 与文件名一致、提示词的四条硬规则；CI 增加这一步
+- 新增 `app/observers/README.md` 与 `_template.json`：字段说明、五条提示词规则、照着补一个视角
+- 新增 `CONTRIBUTING.md`、`SECURITY.md`、Issue 模板（Bug / 观察器提议）与 PR 模板
+- 变更 README 重写为面向第一次来的人：30 秒 demo、功能清单、部署与多端、已知边界；运维细节仍在 `app/README.md`
 
 ## 2026-12-13
 

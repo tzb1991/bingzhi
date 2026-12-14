@@ -13,7 +13,8 @@
     "start": "node server/index.js",
     "import": "node server/import-cli.js",
     "demo": "node server/demo.js",
-    "test": "node --test"
+    "test": "node --test",
+    "check:observers": "node tools/check-observers.js"
   },
   "dependencies": {
     "react": "^18.3.1",

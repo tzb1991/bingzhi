@@ -186,6 +186,7 @@ app/
 1. 复制 `observers/decision-dilemma.json`，改 `id` / `category` / `name` / `oneLiner` / `systemPrompt`。
 2. 在 `observers/registry.json` 里把对应的 `enabled` 改成 `true`（同一个 id 已经有登记项，改它就行）。
 3. 需要按频次下结论的视角，加 `"prescan": "trigger-count"`：分析会分成 ≥2 批时，生成前多跑一遍全量触发源计数；一批读得完就不跑。不加就没有预扫，分批时只能按单批判断。
+4. 跑 `npm run check:observers`：校验 registry 字段、id 一致性、提示词硬规则。字段说明和模板见 `observers/README.md` 与 `observers/_template.json`。
 
 不改一行代码。`systemPrompt` 要守住这几条，否则会退化成空话：
 
