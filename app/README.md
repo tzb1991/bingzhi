@@ -41,6 +41,10 @@ npm run build     # 前端改了之后
 npm start         # 启动，浏览器开 127.0.0.1:8787
 ```
 
+先看看长什么样（不用 Key）：`npm run demo` → http://127.0.0.1:8788，数据在 `app/.demo/`，和真实库隔离。
+
+Docker：在项目根目录 `BINGZHI_PASSWORD='你的密码' docker compose up -d`，数据挂在 `./data`。
+
 开发模式（改前端自动热更新）：
 
 ```bash
@@ -66,6 +70,8 @@ app/
 │   ├── text.js             标签解析与正文清洗
 │   ├── import-cli.js       命令行导入，不开界面也能建库
 │   ├── set-password.js     忘密码 / 没有浏览器时改密码或关掉密码
+│   ├── seed-demo.js        示例数据（47 条笔记 + 1 份示例洞察）
+│   ├── demo.js             演示模式：示例数据 + 独立端口 8788
 │   ├── backup.js           每日备份到项目根下 备份/（启动时 + 每 6 小时检查，保留 7 天）
 │   └── dev.js              开发模式（同时起前后端）
 ├── observers/              观察器配置（加一份 json 就多一个视角）

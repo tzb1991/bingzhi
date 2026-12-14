@@ -1,0 +1,15 @@
+services:
+  bingzhi:
+    build: ./app
+    image: bingzhi:local
+    container_name: bingzhi
+    ports:
+      - "8787:8787"
+    environment:
+      BINGZHI_DATA_DIR: /data
+      # 必填。没设密码时只有 loopback 能访问，容器映射出来的端口会一律 403。
+      # 第一次启动用它设密码；设过之后这行的值不再生效，可以一直留着。
+      BINGZHI_PASSWORD: ${BINGZHI_PASSWORD:?先给一个访问密码，例如 BINGZHI_PASSWORD=你的密码 docker compose up -d}
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

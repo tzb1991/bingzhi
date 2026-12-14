@@ -39,6 +39,15 @@ npm run build     # 构建前端
 npm start         # 打开 http://127.0.0.1:8787
 ```
 
+想先看看它长什么样、又不想配 Key：
+
+```bash
+cd app && npm install
+npm run demo      # 生成 47 条示例笔记 + 1 份示例洞察，跑在 http://127.0.0.1:8788
+```
+
+示例数据在 `app/.demo/`，和你的真实笔记库（`app/data/`）完全隔离，删掉这个目录就没了。
+
 常驻服务的管理命令（改完代码要重启时用）：
 
 ```bash
@@ -105,6 +114,16 @@ node server/set-password.js --clear  # 关掉密码，回到只允许本机
 服务在跑的时候也能执行，改完立刻生效，不用重启。
 
 要在公网用域名访问，前面加一层反向代理（Caddy / Nginx）做 HTTPS；`X-Forwarded-Proto: https` 会被识别，Cookie 自动带上 `Secure`。
+
+## Docker
+
+```bash
+BINGZHI_PASSWORD='你的密码' docker compose up -d
+```
+
+打开 `http://127.0.0.1:8787`（或服务器地址），用刚设的密码登录。数据在项目根目录的 `./data`，容器删了数据还在。
+
+后端零依赖（`node:http` + 内置 `node:sqlite`），镜像里只有 `server/`、`observers/` 和构建好的 `web/dist`，没有 `node_modules`。
 
 ## 搜索、回顾、统计
 

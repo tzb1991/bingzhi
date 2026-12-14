@@ -4,12 +4,15 @@
   "private": true,
   "type": "module",
   "description": "冰知 · 个人卡片笔记 + 洞察观察器",
-  "engines": { "node": ">=22.5.0" },
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "dev": "node server/dev.js",
     "build": "vite build",
     "start": "node server/index.js",
-    "import": "node server/import-cli.js"
+    "import": "node server/import-cli.js",
+    "demo": "node server/demo.js"
   },
   "dependencies": {
     "react": "^18.3.1",

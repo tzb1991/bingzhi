@@ -2,6 +2,14 @@
 
 只记录对外可见的变化。最新的在最上面，按日期分组。
 
+## 2026-12-14
+
+**示例数据与 Docker：第一次打开不再是空库**
+
+- 新增 `npm run demo`：在 `app/.demo/` 生成 47 条示例笔记 + 1 份示例洞察，跑在 8788 端口；和真实笔记库完全隔离，不配 API Key 也能看到界面和一份洞察长什么样
+- 新增 Docker 运行镜像与 `docker-compose.yml`：`BINGZHI_PASSWORD='你的密码' docker compose up -d`，数据挂在 `./data`
+- 变更 镜像运行层不带 `node_modules`：后端零依赖，只拷 `server/`、`observers/` 和构建好的 `web/dist/`
+
 ## 2026-12-13
 
 **访问密码：手机和电脑都能用，不再只限同一个 WiFi**
