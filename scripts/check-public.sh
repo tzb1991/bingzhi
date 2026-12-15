@@ -25,7 +25,7 @@ done < <(git ls-files -z)
 [ "$hit" -eq 0 ] && ok "无" || bad "上面这些路径不该被跟踪"
 
 title "2. 已跟踪文件内容里的密钥"
-secrets=$(git grep -n -I -E 'sk-[A-Za-z0-9]{16,}|-----BEGIN [A-Z ]+PRIVATE KEY-----' -- . 2>/dev/null)
+secrets=$(git grep -n -I -E 'sk-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----' -- . 2>/dev/null)
 if [ -n "$secrets" ]; then
   printf '%s\n' "$secrets" | sed 's/^/    /'
   bad "发现疑似密钥"
