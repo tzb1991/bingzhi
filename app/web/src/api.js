@@ -79,6 +79,7 @@ export const api = {
   report: (id) => req(`/reports/${id}`),
   renameReport: (id, title) => req(`/reports/${id}`, { method: 'PATCH', body: { title } }),
   deleteReport: (id) => req(`/reports/${id}`, { method: 'DELETE' }),
+  setVerdict: (id, body) => req(`/reports/${id}/verdict`, { method: 'POST', body }),
 
   settings: () => req('/settings'),
   saveSettings: (body) => req('/settings', { method: 'PUT', body }),

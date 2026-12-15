@@ -204,6 +204,12 @@ function doneRuns(observerId) {
 }
 
 /** 此前写过什么：只给开头一小段，够模型避开重复，又不至于把旧判断抄回来 */
+const VERDICT_LABEL = {
+  insight: '说中了，之前没意识到',
+  known: '说对了，但早就知道',
+  wrong: '说得不对',
+};
+
 export function buildIncrementalBlock(observerId, enabled = true) {
   const round = doneRuns(observerId) + 1;
   if (!enabled) return { text: '', meta: { round: 0, seen: 0 } };
@@ -220,9 +226,27 @@ export function buildIncrementalBlock(observerId, enabled = true) {
     return `- ${flat.slice(0, 80)}${flat.length > 80 ? '…' : ''}`;
   });
 
+  // 笔记主人自己判过的，比模型猜「写过哪些角度」更可信：直接决定这次往哪走
+  const judged = db.prepare(`
+    SELECT raw_output, verdict, verdict_note FROM reports
+    WHERE observer_id=? AND status LIKE 'done%' AND verdict IS NOT NULL AND verdict<>''
+    ORDER BY verdict_at DESC LIMIT 5
+  `).all(observerId);
+
+  const feedback = judged.map((r) => {
+    const flat = String(r.raw_output || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const note = String(r.verdict_note || '').trim().slice(0, 80);
+    const label = VERDICT_LABEL[r.verdict] || r.verdict;
+    return `- 「${label}」：${flat}${String(r.raw_output || '').replace(/\s+/g, ' ').trim().length > 60 ? '…' : ''}${note ? `（理由：${note}）` : ''}`;
+  });
+
+  const feedbackBlock = feedback.length
+    ? `\n\n【笔记主人对过去判断的反馈】\n${feedback.join('\n')}\n按反馈调整：被标「说对了，但早就知道」或「说得不对」的，不要再用同样的角度写一遍；被标「说中了，之前没意识到」的，可以继续深挖，但要更深一层。`
+    : '';
+
   return {
-    text: `\n\n【此前已经写过的判断（不要重复；要么在它上面再深一层，要么指出它站不住的地方）】\n${lines.join('\n')}\n\n如果这次没有比上面更进一步的发现，宁可写得短一些，也不要换个说法把旧结论重写一遍。`,
-    meta: { round, seen: rows.length },
+    text: `\n\n【此前已经写过的判断（不要重复；要么在它上面再深一层，要么指出它站不住的地方）】\n${lines.join('\n')}\n\n如果这次没有比上面更进一步的发现，宁可写得短一些，也不要换个说法把旧结论重写一遍。${feedbackBlock}`,
+    meta: { round, seen: rows.length, judged: feedback.length },
   };
 }
 

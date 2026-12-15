@@ -105,6 +105,9 @@ CREATE TABLE IF NOT EXISTS reports (
   markdown      TEXT,
   raw_output    TEXT,
   meta          TEXT,
+  verdict       TEXT,
+  verdict_note  TEXT,
+  verdict_at    TEXT,
   created_at    TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at);
@@ -226,6 +229,12 @@ if (!noteCols.includes('font_size')) {
 const obsCols = db.prepare('PRAGMA table_info(observations)').all().map((c) => c.name);
 if (!obsCols.includes('saved_note_id')) {
   db.exec('ALTER TABLE observations ADD COLUMN saved_note_id TEXT');
+}
+
+// 判定回路：一篇洞察生成后，笔记主人给它判一档，下次生成拿这个调整
+const reportCols = db.prepare('PRAGMA table_info(reports)').all().map((c) => c.name);
+for (const col of ['verdict', 'verdict_note', 'verdict_at']) {
+  if (!reportCols.includes(col)) db.exec(`ALTER TABLE reports ADD COLUMN ${col} TEXT`);
 }
 
 const p2 = (n) => String(n).padStart(2, '0');

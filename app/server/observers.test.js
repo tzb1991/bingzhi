@@ -14,7 +14,7 @@ process.env.BINGZHI_NO_BACKUP = '1';
 
 const { default: db, uid } = await import('./db.js');
 const {
-  scopeOf, estimate, runObserver, cleanProse, loadObserver, resolveWindow,
+  scopeOf, estimate, runObserver, cleanProse, loadObserver, resolveWindow, buildIncrementalBlock,
 } = await import('./observers.js');
 
 after(() => {
@@ -101,4 +101,22 @@ test('resolveWindow 认自定义区间，不认识的直接报错', () => {
   assert.equal(w.start, '2025-01-01');
   assert.equal(w.end, '2025-02-01');
   assert.throws(() => resolveWindow('nonsense'), /无法识别的时间范围/);
+});
+
+test('判定会写进下一次的增量指令', () => {
+  const insert = db.prepare(`INSERT INTO reports
+    (id, observer_id, title, window_label, window_spec, status, raw_output,
+     verdict, verdict_note, verdict_at, created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
+  insert.run(uid(), 'decision-dilemma', '判过的', '近 90 天', '{"window":"90d","tags":[]}', 'done',
+    '这是一段此前的判断，讲的是接不接那个项目。', 'known', '这条我早就知道了', '2026-01-01 10:00:00', '2026-01-01 10:00:00');
+  insert.run(uid(), 'decision-dilemma', '判错的', '近 90 天', '{"window":"90d","tags":[]}', 'done',
+    '这是一段说错了的判断。', 'wrong', '', '2026-01-02 10:00:00', '2026-01-02 10:00:00');
+
+  const inc = buildIncrementalBlock('decision-dilemma', true);
+  assert.match(inc.text, /笔记主人对过去判断的反馈/);
+  assert.match(inc.text, /说对了，但早就知道/);
+  assert.match(inc.text, /这条我早就知道了/);
+  assert.match(inc.text, /说得不对/);
+  assert.ok(inc.meta.judged >= 2);
 });

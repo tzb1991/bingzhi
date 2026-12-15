@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useToast } from '../ui.jsx';
 import InsightResult from '../components/InsightResult.jsx';
+import VerdictBox from '../components/VerdictBox.jsx';
 
 /** 单份洞察：正文和观察台跑出来的那份是同一个东西，只是多了一层工具条 */
 export default function Report() {
@@ -113,6 +114,9 @@ export default function Report() {
       )}
 
       <InsightResult text={rep.text} />
+      {rep.status === 'done' && (
+        <VerdictBox reportId={rep.id} verdict={rep.verdict || ''} note={rep.verdictNote || ''} />
+      )}
     </div>
   );
 }

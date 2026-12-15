@@ -181,6 +181,21 @@ app/
 
 启动时按笔记数补齐，之后随新建/编辑增量维护。改 `server/signals.js` 的词表后，要全量重算就把 `note_signals` 清空再重启一次。
 
+## 判定回路
+
+每份洞察的末尾（报告页、观察台刚生成完）有一句问话和三个按钮，点一下就行：
+
+| 判定 | 存的值 | 写进下一次增量指令的后果 |
+| --- | --- | --- |
+| 说中了，我之前没想到 | `insight` | 这个角度可以继续深挖 |
+| 说对了，但我早知道 | `known` | 不要再用同样的角度写一遍 |
+| 说得不对 | `wrong` | 不要再输出同类结论 |
+
+- 存在 `reports.verdict` / `verdict_note` / `verdict_at`；接口 `POST /api/reports/:id/verdict`，body `{ verdict, note }`，`verdict` 为空字符串则清掉
+- `buildIncrementalBlock` 会把最近 5 条判定和理由带进下一次的 prompt；没判定过就不带
+- 历史洞察页显示「已判定 N 份，新信息率 = insight / judged」，每条带判定标记
+- **判定不是评分**：三档没有中间档，第一作用是淘汰，不是打分。别加「部分正确」
+
 ## 加一个观察器
 
 1. 复制 `observers/decision-dilemma.json`，改 `id` / `category` / `name` / `oneLiner` / `systemPrompt`。

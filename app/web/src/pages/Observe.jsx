@@ -7,6 +7,7 @@ import {
 import { useToast, Spinner } from '../ui.jsx';
 import { useApp } from '../App.jsx';
 import InsightResult from '../components/InsightResult.jsx';
+import VerdictBox from '../components/VerdictBox.jsx';
 
 const WINDOWS = [
   { spec: 'all', label: '全部笔记' },
@@ -365,6 +366,9 @@ export default function Observe() {
             </p>
           )}
           {!live && run.status === 'done' && <p className="obs-result-note">已存入历史洞察</p>}
+          {!live && run.reportId && (run.status === 'done' || run.status === 'partial') && (
+            <VerdictBox reportId={run.reportId} />
+          )}
         </section>
       )}
     </div>

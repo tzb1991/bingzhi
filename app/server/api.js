@@ -425,6 +425,9 @@ function reportOut(row) {
     warnings: JSON.parse(row.warnings || '[]'),
     round: row.round,
     meta: JSON.parse(row.meta || '{}'),
+    verdict: row.verdict || '',
+    verdictNote: row.verdict_note || '',
+    verdictAt: row.verdict_at || '',
     createdAt: row.created_at,
     excerpt: excerptOf(raw, 150),
     text: raw,
@@ -906,7 +909,14 @@ export async function handleApi(req, res, url) {
     if (q.status) { where.push('status=?'); args.push(q.status); }
     const rows = db.prepare(`SELECT * FROM reports ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY created_at DESC LIMIT 100`).all(...args);
-    return json(res, { items: rows.map(reportOut) });
+    const s = db.prepare(`SELECT COUNT(*) total,
+      SUM(CASE WHEN verdict IS NOT NULL AND verdict<>'' THEN 1 ELSE 0 END) judged,
+      SUM(CASE WHEN verdict='insight' THEN 1 ELSE 0 END) insight
+      FROM reports WHERE status LIKE 'done%'`).get();
+    return json(res, {
+      items: rows.map(reportOut),
+      stats: { total: s?.total || 0, judged: s?.judged || 0, insight: s?.insight || 0 },
+    });
   }
   mm = m(/^\/reports\/([\w-]+)$/);
   if (mm) {
@@ -941,6 +951,26 @@ export async function handleApi(req, res, url) {
       }
       return json(res, { ok: true });
     }
+  }
+
+  /* 判定回路：说中了 / 早就知道 / 说得不对。判完会写进下一次生成的增量指令 */
+  mm = m(/^\/reports\/([\w-]+)\/verdict$/);
+  if (mm && method === 'POST') {
+    const body = await readJson(req);
+    const verdict = String(body.verdict || '');
+    if (verdict && !['insight', 'known', 'wrong'].includes(verdict)) {
+      throw new HttpError(400, '不认识的判定');
+    }
+    const row = db.prepare('SELECT id FROM reports WHERE id=?').get(mm[1]);
+    if (!row) throw new HttpError(404, '报告不存在');
+    db.prepare('UPDATE reports SET verdict=?, verdict_note=?, verdict_at=? WHERE id=?')
+      .run(
+        verdict || null,
+        verdict ? String(body.note || '').slice(0, 500) : null,
+        verdict ? now() : null,
+        mm[1],
+      );
+    return json(res, { ok: true });
   }
 
   mm = m(/^\/reports\/([\w-]+)\/markdown$/);
